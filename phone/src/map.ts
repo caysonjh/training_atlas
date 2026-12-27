@@ -1,0 +1,321 @@
+import maplibregl, { type GeoJSONSource, type Map, type StyleSpecification } from "maplibre-gl";
+import type { Bounds, Position } from "./geo";
+import type { HeatFeatures } from "./heat";
+import { SPORTS } from "./sports";
+
+export type Mode = "atlas" | "heat";
+
+export const MIN_EXAGGERATION = 1;
+export const MAX_EXAGGERATION = 6;
+
+const DEMO = import.meta.env.VITE_DEMO === "1";
+const TERRAIN_TILES = DEMO
+  ? new URL("./demo/dem/", document.baseURI).href + "{z}/{x}/{y}.png"
+  : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+const TERRAIN_CREDIT = '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain: Mapzen</a>';
+const MAP_CREDIT =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+/** Heat ramp by times covered. The legend in the dock is drawn from the same stops. */
+export const HEAT_COLORS = ["#6b4fa0", "#b0407f", "#ec6a5c", "#fdb472", "#fdf3c0"];
+
+const carto = (name: string) => ["a", "b", "c", "d"].map((host) => `https://${host}.basemaps.cartocdn.com/${name}/{z}/{x}/{y}@2x.png`);
+
+function dem(): StyleSpecification["sources"][string] {
+  return {
+    type: "raster-dem",
+    tiles: [TERRAIN_TILES],
+    encoding: "terrarium",
+    tileSize: 256,
+    maxzoom: DEMO ? 12 : 13,
+    attribution: TERRAIN_CREDIT,
+    ...(DEMO ? { bounds: [-112.15, 40.3, -111.45, 40.75] as Bounds, minzoom: 8 } : {}),
+  };
+}
+
+function baseStyle(): StyleSpecification {
+  const raster = (name: string): StyleSpecification["sources"][string] => ({
+    type: "raster",
+    tiles: carto(name),
+    tileSize: 256,
+    maxzoom: 20,
+    attribution: MAP_CREDIT,
+  });
+  return {
+    version: 8,
+    sources: {
+      // MapLibre asks for shading and 3D ground to use separate sources.
+      relief: dem(),
+      ground: dem(),
+      ...(DEMO
+        ? {}
+        : {
+            "roads-atlas": raster("light_nolabels"),
+            "names-atlas": raster("light_only_labels"),
+            "roads-heat": raster("dark_nolabels"),
+            "names-heat": raster("dark_only_labels"),
+          }),
+      coverage: { type: "geojson", data: EMPTY },
+      heat: { type: "geojson", data: EMPTY },
+      route: { type: "geojson", data: EMPTY },
+    },
+    layers: [
+      { id: "paper", type: "background", paint: { "background-color": "#dfe8d2" } },
+      ...(DEMO ? [] : [
+        { id: "roads-atlas", type: "raster", source: "roads-atlas" } as const,
+        { id: "roads-heat", type: "raster", source: "roads-heat" } as const,
+      ]),
+      {
+        id: "land-atlas",
+        type: "color-relief",
+        source: "relief",
+        paint: {
+          "color-relief-opacity": DEMO ? 1 : 0.62,
+          // Atlas plate tints: green lowland, buff upland, near-white summits.
+          "color-relief-color": [
+            "interpolate", ["linear"], ["elevation"],
+            -200, "#8fbccd", -1, "#b5d5de", 0, "#cfe0b8", 400, "#d9e5c0", 1200, "#e6e6c4",
+            1800, "#ecdfbd", 2500, "#e8d6bd", 3200, "#f1ebe2", 4000, "#ffffff",
+          ],
+        },
+      },
+      {
+        id: "land-heat",
+        type: "color-relief",
+        source: "relief",
+        paint: {
+          "color-relief-opacity": DEMO ? 1 : 0.55,
+          "color-relief-color": [
+            "interpolate", ["linear"], ["elevation"],
+            -1, "#0d1c2b", 0, "#14283a", 1500, "#1c3245", 2800, "#29404f", 4000, "#3b5260",
+          ],
+        },
+      },
+      {
+        id: "shade-atlas",
+        type: "hillshade",
+        source: "relief",
+        paint: {
+          "hillshade-method": "igor",
+          "hillshade-exaggeration": 0.62,
+          "hillshade-shadow-color": "#4b5a5e",
+          "hillshade-highlight-color": "#fffdf2",
+          "hillshade-accent-color": "#6b7a63",
+        },
+      },
+      {
+        id: "shade-heat",
+        type: "hillshade",
+        source: "relief",
+        paint: {
+          "hillshade-method": "igor",
+          "hillshade-exaggeration": 0.6,
+          "hillshade-shadow-color": "#050d15",
+          "hillshade-highlight-color": "#5b7687",
+          "hillshade-accent-color": "#0b1722",
+        },
+      },
+      {
+        id: "coverage-edge",
+        type: "line",
+        source: "coverage",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#ffffff", "line-opacity": 0.85, "line-width": lineWidth(2) },
+      },
+      {
+        id: "coverage",
+        type: "line",
+        source: "coverage",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": [
+            "match", ["get", "sport"],
+            ...SPORTS.flatMap((sport) => [sport.key, sport.color]),
+            "#1b2a22",
+          ] as unknown as maplibregl.ExpressionSpecification,
+          "line-width": lineWidth(0),
+        },
+      },
+      {
+        id: "heat-glow",
+        type: "line",
+        source: "heat",
+        layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ["get", "count"] },
+        paint: { "line-color": heatColor(2), "line-width": lineWidth(6), "line-blur": 6, "line-opacity": 0.4 },
+      },
+      {
+        id: "heat",
+        type: "line",
+        source: "heat",
+        layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ["get", "count"] },
+        paint: { "line-color": heatColor(2), "line-width": lineWidth(0) },
+      },
+      {
+        id: "route-edge",
+        type: "line",
+        source: "route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#ffffff", "line-width": lineWidth(6) },
+      },
+      {
+        id: "route",
+        type: "line",
+        source: "route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#14332a", "line-width": lineWidth(2.5) },
+      },
+      ...(DEMO ? [] : [
+        { id: "names-atlas", type: "raster", source: "names-atlas" } as const,
+        { id: "names-heat", type: "raster", source: "names-heat" } as const,
+      ]),
+    ],
+    sky: SKY.atlas,
+  };
+}
+
+const SKY: Record<Mode, NonNullable<StyleSpecification["sky"]>> = {
+  atlas: { "sky-color": "#a9cbd6", "horizon-color": "#eef3e6", "fog-color": "#e6ecdc", "fog-ground-blend": 0.7, "horizon-fog-blend": 0.6, "sky-horizon-blend": 0.7 },
+  heat: { "sky-color": "#0a1622", "horizon-color": "#2c4557", "fog-color": "#182b3b", "fog-ground-blend": 0.7, "horizon-fog-blend": 0.6, "sky-horizon-blend": 0.7 },
+};
+
+function lineWidth(extra: number): maplibregl.ExpressionSpecification {
+  return ["interpolate", ["linear"], ["zoom"], 6, 1.2 + extra * 0.4, 11, 2.2 + extra * 0.7, 15, 4 + extra];
+}
+
+/** Spread the ramp over the counts actually present, by ratio: 1 to 2 matters more than 30 to 31. */
+function heatColor(max: number): maplibregl.ExpressionSpecification {
+  const top = Math.log(Math.max(2, max));
+  return [
+    "interpolate", ["linear"], ["ln", ["get", "count"]],
+    ...HEAT_COLORS.flatMap((color, index) => [(top * index) / (HEAT_COLORS.length - 1), color]),
+  ] as unknown as maplibregl.ExpressionSpecification;
+}
+
+export function createMap(container: HTMLElement): Map {
+  const map = new maplibregl.Map({
+    container,
+    style: baseStyle(),
+    center: DEMO ? [-111.82, 40.52] : [-111.9, 39.5],
+    zoom: DEMO ? 11 : 5,
+    maxPitch: 75,
+    maxZoom: DEMO ? 14 : 18,
+    ...(DEMO ? { minZoom: 9 } : {}),
+    attributionControl: false,
+    // Rotating by accident while pinching is the usual way to get lost on a phone map.
+    rollEnabled: false,
+    canvasContextAttributes: { antialias: true },
+  });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
+  map.touchZoomRotate.setZoomRate(1.2);
+  return map;
+}
+
+export function showMode(map: Map, mode: Mode) {
+  for (const layer of map.getStyle().layers) {
+    const owner = /^(coverage|.*-atlas$)/.test(layer.id) ? "atlas" : /^heat|-heat$/.test(layer.id) ? "heat" : null;
+    if (owner) map.setLayoutProperty(layer.id, "visibility", owner === mode ? "visible" : "none");
+  }
+  map.setPaintProperty("paper", "background-color", mode === "atlas" ? "#dfe8d2" : "#14283a");
+  map.setPaintProperty("route", "line-color", mode === "atlas" ? "#14332a" : "#2fd3e0");
+  map.setPaintProperty("route-edge", "line-color", mode === "atlas" ? "#ffffff" : "#0a1622");
+  map.setSky(SKY[mode]);
+}
+
+export function showCoverage(map: Map, ground: { sport: string; lines: Position[][] }[]) {
+  map.getSource<GeoJSONSource>("coverage")?.setData({
+    type: "FeatureCollection",
+    features: ground.map(({ sport, lines }) => ({
+      type: "Feature",
+      properties: { sport },
+      geometry: { type: "MultiLineString", coordinates: lines },
+    })),
+  });
+}
+
+export function showHeat(map: Map, features: HeatFeatures, max: number) {
+  map.getSource<GeoJSONSource>("heat")?.setData(features);
+  for (const layer of ["heat", "heat-glow"]) map.setPaintProperty(layer, "line-color", heatColor(max));
+}
+
+export function showRoute(map: Map, line: Position[] | null) {
+  map
+    .getSource<GeoJSONSource>("route")
+    ?.setData(line ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } } : EMPTY);
+}
+
+export function setThreeD(map: Map, on: boolean, exaggeration: number) {
+  map.setTerrain(on ? { source: "ground", exaggeration } : null);
+  move(map, { pitch: on ? 62 : 0, ...(on ? {} : { bearing: 0 }) }, 900);
+}
+
+/**
+ * Changes the terrain height in place. Calling setTerrain for every step of the
+ * slider would rebuild the 3D ground each time and make dragging stutter.
+ */
+export function setExaggeration(map: Map, exaggeration: number) {
+  const { terrain } = map;
+  if (!terrain) return;
+  terrain.exaggeration = exaggeration;
+  terrain.options.exaggeration = exaggeration;
+  map.triggerRepaint();
+}
+
+/** Real ground heights, in metres, along a line across the middle of the screen. */
+export function ridgeAcross(map: Map, exaggeration: number, samples = 48): number[] | null {
+  if (!map.terrain) return null;
+  const center = map.getCenter();
+  const metersPerPixel = (40_075_016 * Math.cos((center.lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
+  const halfWidth = (map.getContainer().clientWidth / 2) * metersPerPixel;
+  const bearing = (map.getBearing() * Math.PI) / 180;
+  const heights: number[] = [];
+  for (let i = 0; i < samples; i++) {
+    const offset = ((i / (samples - 1)) * 2 - 1) * halfWidth;
+    const lng = center.lng + (offset * Math.cos(bearing)) / (111_320 * Math.cos((center.lat * Math.PI) / 180));
+    const lat = center.lat - (offset * Math.sin(bearing)) / 110_540;
+    heights.push((map.queryTerrainElevation([lng, lat]) ?? 0) / exaggeration);
+  }
+  return heights;
+}
+
+/**
+ * Every camera move the app makes goes through here. A second move (the dock
+ * changing height, say) would otherwise stop the first one halfway, so whatever
+ * is unfinished is carried into it.
+ */
+const unfinished = new WeakMap<Map, maplibregl.EaseToOptions>();
+
+export function move(map: Map, options: maplibregl.EaseToOptions, duration: number) {
+  const target = { ...unfinished.get(map), ...options };
+  const time = motion(duration);
+  map.easeTo({ ...target, duration: time });
+  // MapLibre 5.24 holds the camera at its old ground height from here on, even
+  // once the move ends, which leaves mountains far too high on screen. Letting
+  // go keeps the centre on the ground, frame by frame, as terrain loads.
+  map._elevationFreeze = false;
+  if (!time) return;
+  unfinished.set(map, target);
+  map.once("moveend", () => {
+    if (unfinished.get(map) === target) unfinished.delete(map);
+  });
+}
+
+/** Keeps the middle of the map in the part of the screen the dock leaves free. */
+export function reserveDock(map: Map, dockHeight: number, animate: boolean) {
+  const bottom = Math.round(Math.min(dockHeight, map.getContainer().clientHeight * 0.6));
+  if (map.getPadding().bottom === bottom) return;
+  move(map, { padding: { top: 0, left: 0, right: 0, bottom } }, animate ? 350 : 0);
+}
+
+export function fit(map: Map, bounds: Bounds, animate = true) {
+  // Added to the space already reserved for the dock.
+  const padding = { top: 60, left: 24, right: 24, bottom: 24 };
+  const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14, bearing: map.getBearing() });
+  const center: Position = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
+  // Tilted, the far half of the view shrinks, so step back a little to keep all of it in frame.
+  const zoom = (camera?.zoom ?? 0) - (map.getTerrain() ? 0.4 : 0);
+  if (camera) move(map, { center, zoom }, animate ? 1100 : 0);
+}
+
+const motion = (duration: number) => (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration);

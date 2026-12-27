@@ -1,0 +1,16 @@
+// Template. scripts/publish_phone.sh copies this to wrangler.local.jsonc, where
+// Wrangler records the id of your private storage. Edit this file, not the copy.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "training-atlas",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "kv_namespaces": [{ "binding": "ATLAS" }]
+}

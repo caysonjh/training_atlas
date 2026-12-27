@@ -21,3 +21,11 @@ frontend/out/
 
 # Local uploaded photos
 backend/data/photos/
+
+# Phone atlas
+backend/data/phone/
+phone/node_modules/
+phone/dist/
+phone/.wrangler/
+phone/wrangler.local.jsonc
+phone/.dev.vars
