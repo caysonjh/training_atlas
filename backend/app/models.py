@@ -48,11 +48,15 @@ class StravaConnection(Base):
 
 class Activity(Base):
     __tablename__ = "activities"
-    __table_args__ = (UniqueConstraint("user_id", "strava_activity_id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "strava_activity_id"),
+        UniqueConstraint("user_id", "garmin_activity_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    strava_activity_id: Mapped[int] = mapped_column(BigInteger)
+    strava_activity_id: Mapped[int | None] = mapped_column(BigInteger)
+    garmin_activity_id: Mapped[int | None] = mapped_column(BigInteger)
     name: Mapped[str] = mapped_column(String(255))
     sport_type: Mapped[str] = mapped_column(String(80))
     atlas_type: Mapped[ActivityType | None] = mapped_column(Enum(ActivityType), nullable=True)
@@ -126,6 +130,18 @@ class ImportJob(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class GarminImportFailure(Base):
+    """An activity that could not be imported, kept so that later syncs try it again."""
+
+    __tablename__ = "garmin_import_failures"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    garmin_activity_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    payload: Mapped[dict] = mapped_column(JSON)
+    error: Mapped[str] = mapped_column(String(500))
+    failed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class WebhookJobStatus(str, enum.Enum):

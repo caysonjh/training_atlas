@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     strava_client_secret: str = Field(default="", validation_alias=AliasChoices("STRAVA_CLIENT_SECRET", "client_secret"))
     strava_verify_token: str = "change-me"
     strava_webhook_secret: str = ""
+    garmin_personal_api_key: str = Field(default="", repr=False)
+    garmin_sync_overlap_days: int = 30
     local_photo_dir: Path = ROOT_DIR / "backend" / "data" / "photos"
     media_photos_path: str = "/media/photos"
     # Legacy S3 settings are ignored in the local-first photo flow.
