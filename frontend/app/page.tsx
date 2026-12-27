@@ -74,6 +74,7 @@ export default function Home() {
   const markerRefs = useRef<maplibregl.Marker[]>([]);
   const selectedMarkerRef = useRef<maplibregl.Marker | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [coverage, setCoverage] = useState<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
@@ -130,6 +131,8 @@ export default function Home() {
     });
   }, []);
 
+  // Create the map once. Data and visibility are applied by the effects below,
+  // so a sync never resets the camera, photo pins or hidden layers.
   useEffect(() => {
     if (!mapNode.current || mapRef.current) return;
     const map = new maplibregl.Map({
@@ -143,7 +146,7 @@ export default function Home() {
       setSelectedPoint({ longitude: event.lngLat.lng, latitude: event.lngLat.lat });
     });
     map.on("load", () => {
-      map.addSource("coverage", { type: "geojson", data: coverage });
+      map.addSource("coverage", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       for (const layer of layers) {
         map.addLayer({
           id: layer.key,
@@ -157,6 +160,7 @@ export default function Home() {
           },
         });
       }
+      setMapReady(true);
     });
     mapRef.current = map;
     return () => {
@@ -164,25 +168,26 @@ export default function Home() {
       selectedMarkerRef.current = null;
       map.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
-  }, [coverage]);
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map?.isStyleLoaded()) return;
+    if (!map || !mapReady) return;
     const source = map.getSource("coverage") as GeoJSONSource | undefined;
     source?.setData(coverage);
-  }, [coverage]);
+  }, [coverage, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map?.isStyleLoaded()) return;
+    if (!map || !mapReady) return;
     for (const layer of layers) {
       if (map.getLayer(layer.key)) {
         map.setLayoutProperty(layer.key, "visibility", visibleLayers[layer.key] ? "visible" : "none");
       }
     }
-  }, [visibleLayers]);
+  }, [visibleLayers, mapReady]);
 
 
   useEffect(() => {
