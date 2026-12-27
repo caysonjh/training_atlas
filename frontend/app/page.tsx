@@ -40,6 +40,20 @@ const layers = [
   { key: "open_water_swimming", label: "Open-water swimming", color: "#e67e22" }
 ];
 
+// Every activity is drawn as its own see-through line, so ground covered again builds up color.
+// The lighter layers fill in after a few passes; the darkest one only shows after many.
+const heatmapLayers = [
+  { id: "heatmap-glow", color: "#f0a05a", width: [4, 8, 14], blur: [3, 6, 10], opacity: 0.1 },
+  { id: "heatmap-base", color: "#ec8a3c", width: [1.8, 3, 6], blur: [0.4, 0.8, 1.5], opacity: 0.4 },
+  { id: "heatmap-mid", color: "#c4431a", width: [1.8, 3, 6], blur: [0.4, 0.8, 1.5], opacity: 0.12 },
+  { id: "heatmap-core", color: "#5c1408", width: [1.5, 2.6, 5], blur: [0.4, 0.8, 1.5], opacity: 0.045 },
+];
+
+const byZoom = ([far, middle, near]: number[]): maplibregl.ExpressionSpecification => [
+  "interpolate", ["linear"], ["zoom"], 6, far, 12, middle, 16, near,
+];
+
+type MapView = "atlas" | "heatmap";
 type FeatureCollection = GeoJSON.FeatureCollection;
 type Photo = { id: number; image_url: string; caption?: string | null; longitude: number; latitude: number };
 type ImportJob = {
@@ -81,6 +95,11 @@ export default function Home() {
   const [visibleLayers, setVisibleLayers] = useState<Record<string, boolean>>(
     Object.fromEntries(layers.map((layer) => [layer.key, true]))
   );
+  const [view, setView] = useState<MapView>("atlas");
+  const [heatmap, setHeatmap] = useState<FeatureCollection | null>(null);
+  const [heatmapStale, setHeatmapStale] = useState(true);
+  const [heatmapError, setHeatmapError] = useState(false);
+  const [heatmapAttempt, setHeatmapAttempt] = useState(0);
   const [photosVisible, setPhotosVisible] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importJob, setImportJob] = useState<ImportJob | null>(null);
@@ -131,6 +150,24 @@ export default function Home() {
     });
   }, []);
 
+  useEffect(() => {
+    if (view !== "heatmap" || !heatmapStale) return;
+    let cancelled = false;
+    setHeatmapError(false);
+    fetchJson<FeatureCollection | null>("/map/heatmap", null).then((payload) => {
+      if (cancelled) return;
+      if (!payload) {
+        setHeatmapError(true);
+        return;
+      }
+      setHeatmap(payload);
+      setHeatmapStale(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, heatmapStale, heatmapAttempt]);
+
   // Create the map once. Data and visibility are applied by the effects below,
   // so a sync never resets the camera, photo pins or hidden layers.
   useEffect(() => {
@@ -160,6 +197,21 @@ export default function Home() {
           },
         });
       }
+      map.addSource("heatmap", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      for (const layer of heatmapLayers) {
+        map.addLayer({
+          id: layer.id,
+          type: "line",
+          source: "heatmap",
+          layout: { visibility: "none" },
+          paint: {
+            "line-color": layer.color,
+            "line-width": byZoom(layer.width),
+            "line-blur": byZoom(layer.blur),
+            "line-opacity": layer.opacity,
+          },
+        });
+      }
       setMapReady(true);
     });
     mapRef.current = map;
@@ -180,14 +232,24 @@ export default function Home() {
   }, [coverage, mapReady]);
 
   useEffect(() => {
+    if (!mapReady || !heatmap) return;
+    const source = mapRef.current?.getSource("heatmap") as GeoJSONSource | undefined;
+    source?.setData(heatmap);
+  }, [heatmap, mapReady]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     for (const layer of layers) {
-      if (map.getLayer(layer.key)) {
-        map.setLayoutProperty(layer.key, "visibility", visibleLayers[layer.key] ? "visible" : "none");
-      }
+      const visible = view === "atlas" && visibleLayers[layer.key];
+      map.setLayoutProperty(layer.key, "visibility", visible ? "visible" : "none");
     }
-  }, [visibleLayers, mapReady]);
+    const visibleSports = layers.map((layer) => layer.key).filter((key) => visibleLayers[key]);
+    for (const layer of heatmapLayers) {
+      map.setFilter(layer.id, ["in", ["get", "atlas_type"], ["literal", visibleSports]]);
+      map.setLayoutProperty(layer.id, "visibility", view === "heatmap" ? "visible" : "none");
+    }
+  }, [view, visibleLayers, mapReady]);
 
 
   useEffect(() => {
@@ -279,6 +341,7 @@ export default function Home() {
           setImporting(false);
           setCoverage(await fetchJson<FeatureCollection>("/map/coverage", { type: "FeatureCollection", features: [] }));
           setMapStats(await fetchJson<MapStats>("/map/stats", { total_unique_distance_meters: 0 }));
+          setHeatmapStale(true);
         }
       } catch {
         setImporting(false);
@@ -436,7 +499,7 @@ export default function Home() {
           <h2>Activities</h2>
           {layers.map((layer) => (
             <label key={layer.key} className="toggle-row">
-              <span style={{ color: layer.color }}>●</span>
+              <span style={{ color: view === "atlas" ? layer.color : "var(--muted)" }}>●</span>
               <span>{layer.label}</span>
               <input
                 type="checkbox"
@@ -561,6 +624,33 @@ export default function Home() {
             )}
           </div>
         </header>
+        <div className="view-switch" role="group" aria-label="Map view">
+          <button type="button" aria-pressed={view === "atlas"} onClick={() => setView("atlas")}>
+            Atlas
+          </button>
+          <button type="button" aria-pressed={view === "heatmap"} onClick={() => setView("heatmap")}>
+            Heatmap
+          </button>
+        </div>
+        {view === "heatmap" && (
+          <div className="heatmap-legend" role="status">
+            {heatmapError ? (
+              <button type="button" onClick={() => setHeatmapAttempt((attempt) => attempt + 1)}>
+                Heatmap didn’t load. Try again
+              </button>
+            ) : !heatmap ? (
+              "Loading your tracks…"
+            ) : heatmap.features.length === 0 ? (
+              "No saved tracks yet."
+            ) : (
+              <>
+                <span>Once</span>
+                <span className="heatmap-ramp" aria-hidden="true" />
+                <span>Many times</span>
+              </>
+            )}
+          </div>
+        )}
         <div ref={mapNode} className="map" />
       </section>
     </main>

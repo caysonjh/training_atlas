@@ -115,6 +115,15 @@ It is intentionally not the primary UI action anymore.
 
 Photo uploads are saved locally under `backend/data/photos/` and served by FastAPI at `/media/photos/...`. MinIO/S3 settings are legacy and are not required for the local-first workflow.
 
+## Tests
+
+```bash
+cd backend
+TEST_DATABASE_URL=postgresql+psycopg://atlas:atlas@localhost:5432/atlas pytest
+```
+
+The heatmap test runs only when `TEST_DATABASE_URL` is set. It works in a throwaway schema and leaves your data alone.
+
 ## Environment knobs
 
 Useful local settings in `.env`:
@@ -136,7 +145,8 @@ SESSION_COOKIE_SAMESITE=lax
 ## Notes
 
 - Atlas maps exact traveled GPS paths rather than official road segments.
-- Repeated routes do not visually thicken the atlas.
+- Repeated routes do not visually thicken the atlas. Switch to **Heatmap** above the map to see where you train most: it draws every saved track, so repeated routes get darker.
+- The heatmap reads `GET /map/heatmap`, a GeoJSON FeatureCollection with one track per mapped activity.
 - Pool swims are ignored; only GPS-bearing open-water swims are mapped.
 - Photo markers are uploaded manually and stored under `backend/data/photos/` in the local-first app.
 - Future hosted deployment can still be revisited later, but local-first removes the Render memory and Supabase pooler failure modes from daily use.

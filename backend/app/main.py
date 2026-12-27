@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text, update
@@ -26,6 +27,7 @@ local_dev_origins = {
     "http://127.0.0.1:3001",
 }
 
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(local_dev_origins),
@@ -186,6 +188,16 @@ def get_coverage(
     from .services.coverage_sql import coverage_feature_collection
 
     return coverage_feature_collection(db, current_user.id)
+
+
+@app.get("/map/heatmap")
+def get_heatmap(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from .services.heatmap import heatmap_feature_collection
+
+    return heatmap_feature_collection(db, current_user.id)
 
 
 @app.get("/map/stats", response_model=MapStatsOut)
