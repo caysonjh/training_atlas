@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Activity
+from .activity_sql import activity_properties
 
 
 def persist_track_and_new_coverage(db: Session, activity: Activity, points: list[list[float]]) -> bool:
@@ -82,24 +83,26 @@ def coverage_feature_collection(db: Session, user_id: int) -> dict:
     rows = db.execute(
         text(
             """
-            select atlas_type, ST_AsGeoJSON(geometry) as geometry
+            select activities.id, activities.name, activities.started_at, captured_geometries.atlas_type,
+                ST_AsGeoJSON(captured_geometries.geometry) as geometry
             from captured_geometries
-            where user_id = :user_id
-            order by id
+            join activities on activities.id = captured_geometries.source_activity_id
+            where captured_geometries.user_id = :user_id
+            order by captured_geometries.id
             """
         ),
         {"user_id": user_id},
     ).all()
 
     features = []
-    for atlas_type, geometry_json in rows:
-        if not geometry_json:
+    for row in rows:
+        if not row.geometry:
             continue
         features.append(
             {
                 "type": "Feature",
-                "properties": {"atlas_type": atlas_type},
-                "geometry": json.loads(geometry_json),
+                "properties": activity_properties(row),
+                "geometry": json.loads(row.geometry),
             }
         )
     return {"type": "FeatureCollection", "features": features}

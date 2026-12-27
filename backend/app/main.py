@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from .auth import create_session_token, get_current_user
 from .config import settings
 from .db import Base, SessionLocal, engine, get_db
-from .models import Activity, ImportJob, ImportJobStatus, PhotoMarker, StravaWebhookJob, User, WebhookJobStatus
-from .schemas import ActivityOut, ImportJobOut, MapStatsOut, PhotoOut, PhotoUpdate, StravaStatusOut
+from .models import Activity, ActivityType, ImportJob, ImportJobStatus, PhotoMarker, StravaWebhookJob, User, WebhookJobStatus
+from .schemas import ActivityOut, ImportJobOut, MapActivityOut, MapStatsOut, PhotoOut, PhotoUpdate, StravaStatusOut
 from .services.strava import exchange_code, oauth_url, upsert_user_and_connection
 
 app = FastAPI(title="Atlas API")
@@ -182,9 +182,15 @@ def latest_import(
 
 @app.get("/map/coverage")
 def get_coverage(
+    start: datetime | None = Query(default=None, description="Only activities that started at or after this time"),
+    end: datetime | None = Query(default=None, description="Only activities that started before this time"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if start or end:
+        from .services.activity_sql import track_feature_collection
+
+        return track_feature_collection(db, current_user.id, start, end)
     from .services.coverage_sql import coverage_feature_collection
 
     return coverage_feature_collection(db, current_user.id)
@@ -198,6 +204,31 @@ def get_heatmap(
     from .services.heatmap import heatmap_feature_collection
 
     return heatmap_feature_collection(db, current_user.id)
+
+
+@app.get("/map/activities", response_model=list[MapActivityOut])
+def get_activities_near_point(
+    longitude: float = Query(ge=-180, le=180),
+    latitude: float = Query(ge=-90, le=90),
+    radius_meters: float = Query(default=25, gt=0, le=50_000),
+    atlas_type: list[ActivityType] | None = Query(default=None),
+    start: datetime | None = Query(default=None),
+    end: datetime | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from .services.activity_sql import activities_near_point
+
+    return activities_near_point(
+        db,
+        current_user.id,
+        longitude=longitude,
+        latitude=latitude,
+        radius_meters=radius_meters,
+        atlas_types=atlas_type,
+        start=start,
+        end=end,
+    )
 
 
 @app.get("/map/stats", response_model=MapStatsOut)

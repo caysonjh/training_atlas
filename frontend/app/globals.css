@@ -26,7 +26,7 @@ input {
 .atlas-shell {
   display: grid;
   grid-template-columns: 248px 1fr;
-  min-height: 100vh;
+  height: 100vh;
 }
 
 .sidebar {
@@ -34,6 +34,7 @@ input {
   flex-direction: column;
   gap: 34px;
   padding: 28px 22px;
+  overflow-y: auto;
   border-right: 1px solid var(--line);
   background: rgba(247, 245, 239, 0.94);
 }
@@ -112,6 +113,121 @@ h2 {
   background: rgba(249, 247, 242, 0.96);
   padding: 10px 12px;
   cursor: pointer;
+}
+
+.date-filter {
+  display: grid;
+  gap: 10px;
+}
+
+.date-filter label {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  align-items: center;
+  font-size: 0.93rem;
+}
+
+.date-filter input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
+.date-filter input[aria-invalid="true"] {
+  border-color: rgba(159, 63, 33, 0.6);
+}
+
+.date-filter p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.date-filter p.form-error {
+  color: #9f3f21;
+}
+
+.date-filter button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(249, 247, 242, 0.96);
+  color: var(--ink);
+  padding: 9px 12px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.activity-card {
+  position: absolute;
+  z-index: 4;
+  bottom: 24px;
+  left: 24px;
+  width: min(320px, calc(100% - 48px));
+  max-height: min(340px, 50%);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(249, 247, 242, 0.98);
+  padding: 16px 18px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+}
+
+.activity-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.activity-card-header h2 {
+  margin: 0;
+}
+
+.activity-card-header button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.activity-card p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.activity-card ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-card li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  font-size: 0.93rem;
+}
+
+.activity-card li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-card li div span {
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .stats div {
@@ -448,6 +564,8 @@ h2 {
   .atlas-shell {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
+    height: auto;
+    min-height: 100vh;
   }
 
   .sidebar {
