@@ -169,6 +169,14 @@ p {
   fill: currentColor;
 }
 
+.tool .stroked {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .tool .faint {
   opacity: 0.35;
 }
@@ -195,6 +203,10 @@ p {
   background: var(--sheet);
   box-shadow: 0 -2px 14px rgb(10 30 25 / 0.2);
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.dock[hidden] {
+  display: none;
 }
 
 .panel {
@@ -396,7 +408,18 @@ p {
   grid-template-columns: 24px 22px 1fr auto;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
+  min-height: 56px;
+}
+
+.sports legend {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.sport-miles {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .sport input {
@@ -414,6 +437,8 @@ p {
 }
 
 .count {
+  display: block;
+  font-size: 0.9375rem;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
