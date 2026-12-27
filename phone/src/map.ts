@@ -2,6 +2,7 @@ import maplibregl, { type GeoJSONSource, type LayerSpecification, type LineLayer
 import type { Bounds, Position } from "./geo";
 import type { HeatFeatures } from "./heat";
 import { SPORTS } from "./sports";
+import { repaired } from "./terrain";
 
 export type Mode = "atlas" | "heat";
 
@@ -11,7 +12,7 @@ export const MAX_EXAGGERATION = 6;
 const DEMO = import.meta.env.VITE_DEMO === "1";
 const TERRAIN_TILES = DEMO
   ? new URL("./demo/dem/", document.baseURI).href + "{z}/{x}/{y}.png"
-  : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+  : repaired("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png");
 const TERRAIN_CREDIT = '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain: Mapzen</a>';
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
