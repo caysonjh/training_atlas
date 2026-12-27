@@ -272,7 +272,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                 {DEMO ? (
                   <p className="updated">These are made-up sample routes.</p>
                 ) : (
-                  atlas.generatedAt && <p className="updated">Sent from your computer {dateFormat.format(atlas.generatedAt)}</p>
+                  atlas.generatedAt && <p className="updated">Updated {dateFormat.format(atlas.generatedAt)}</p>
                 )}
               </div>
             )}

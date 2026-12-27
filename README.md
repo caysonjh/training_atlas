@@ -123,7 +123,13 @@ Your computer sends a finished copy of the map to your own free Cloudflare accou
 
 After a sync, send the new activities with `./scripts/publish_phone.sh --map-only`. To sign every phone out, run it with `--new-passcode`.
 
-What leaves your computer: activity names, dates, sports and routes. Private activities and photos are not sent. The map is only returned after signing in, and it can only be uploaded through your Cloudflare login. Map backgrounds come from [OpenFreeMap](https://openfreemap.org) and the public terrain tiles on AWS, so those services see which areas you look at.
+### Daily updates without your computer
+
+A scheduled Claude task can add each day's new activities to the phone map. It reads the list of activities from the D1 database that a nightly Garmin sync fills, gets the missing routes through the Garmin connector, and adds them with `scripts/update_phone_map.py`. The file explains the steps, and `phone/worker/updater.ts` is the small Worker it talks to. These routes have at most 500 points each.
+
+Publishing from your computer replaces the phone map with your computer's. Any activity in the D1 list that it lacks is added again on the next daily run.
+
+What leaves your computer: activity names, dates, sports and routes. Private activities and photos are not sent. The map is only returned after signing in, and it can only be replaced through your Cloudflare login, or with a key that expires within minutes and that only your login can create. Map backgrounds come from [OpenFreeMap](https://openfreemap.org) and the public terrain tiles on AWS, so those services see which areas you look at.
 
 To work on it: `cd phone && npm install && npm test`. `npm run dev` expects `npx wrangler dev` alongside it, with `PHONE_PASSCODE` set in `phone/.dev.vars`.
 
