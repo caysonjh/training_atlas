@@ -53,14 +53,16 @@ type ImportJob = {
   activities_with_new_coverage: number;
   error?: string | null;
 };
-type StravaStatus = {
+type GarminStatus = {
+  key_configured: boolean;
   connected: boolean;
   athlete_name?: string | null;
-  athlete_id?: number | null;
 };
 type MapStats = {
   total_unique_distance_meters: number;
 };
+
+const GARMIN_KEY_URL = "https://connect.garmin.com/app/settings/personalApiToken";
 
 async function fetchJson<T>(path: string, fallback: T, options?: RequestInit): Promise<T> {
   try {
@@ -98,15 +100,14 @@ export default function Home() {
   const [photosVisible, setPhotosVisible] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importJob, setImportJob] = useState<ImportJob | null>(null);
-  const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
+  const [garminStatus, setGarminStatus] = useState<GarminStatus | null>(null);
   const [mapStats, setMapStats] = useState<MapStats | null>(null);
   const [selectedPoint, setSelectedPoint] = useState<{ longitude: number; latitude: number } | null>(null);
   const [caption, setCaption] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [draggingPhoto, setDraggingPhoto] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [connectingStrava, setConnectingStrava] = useState(false);
-  const [connectNotice, setConnectNotice] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -156,8 +157,8 @@ export default function Home() {
 
       const [photoPayload, latestJob, statusPayload, statsPayload] = await Promise.all([
         fetchJson<Photo[]>("/photos", []),
-        fetchJson<ImportJob | null>("/sync/strava/latest", null),
-        fetchJson<StravaStatus>("/auth/strava/status", { connected: false }),
+        fetchJson<ImportJob | null>("/sync/garmin/latest", null),
+        fetchJson<GarminStatus>("/auth/garmin/status", { key_configured: false, connected: false }),
         fetchJson<MapStats>("/map/stats", { total_unique_distance_meters: 0 }),
       ]);
       setPhotos(photoPayload);
@@ -165,13 +166,13 @@ export default function Home() {
         setImportJob(latestJob);
         setImporting(latestJob.status === "pending" || latestJob.status === "running");
       }
-      setStravaStatus(statusPayload);
+      setGarminStatus(statusPayload);
       setMapStats(statsPayload);
     }
 
     loadAtlas().catch(() => {
       setApiError("Atlas backend is not reachable. Make sure the local backend is running on port 8000.");
-      setStravaStatus({ connected: false });
+      setGarminStatus({ key_configured: false, connected: false });
       setMapStats({ total_unique_distance_meters: 0 });
     });
   }, []);
@@ -309,55 +310,29 @@ export default function Home() {
   }, [selectedPoint]);
 
   const totalUniqueMiles = ((mapStats?.total_unique_distance_meters ?? 0) / 1609.344).toFixed(1);
-  async function connectStrava() {
-    if (connectingStrava) return;
-    setConnectingStrava(true);
+  async function connectGarmin() {
+    setConnecting(true);
     setConnectError(null);
-    setConnectNotice("Contacting the local Atlas backend…");
-
-    const controller = new AbortController();
-    const slowTimer = window.setTimeout(() => {
-      setConnectNotice("Still working — check that the local backend is running on port 8000.");
-    }, 8000);
-    const timeoutTimer = window.setTimeout(() => controller.abort(), 75000);
-
     try {
-      const response = await fetch(`${API_URL}/auth/strava/connect`, {
-        method: "POST",
-        credentials: "include",
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new Error(`Atlas returned ${response.status}`);
+      const response = await fetch(`${API_URL}/auth/garmin/connect`, { method: "POST", credentials: "include" });
+      if (response.ok) {
+        // Everything on the page depends on who is signed in.
+        window.location.reload();
+        return;
       }
-      const payload = await response.json();
-      if (!payload.url) {
-        throw new Error("Atlas did not return a Strava authorization URL");
-      }
-      setConnectNotice("Opening Strava authorization…");
-      window.location.assign(payload.url);
-    } catch (error) {
-      const aborted = error instanceof DOMException && error.name === "AbortError";
-      setConnectError(
-        aborted
-          ? "Strava connection timed out. Check that the local backend is running, then try again."
-          : error instanceof Error
-            ? error.message
-            : "Unable to start Strava connection."
-      );
-      setConnectNotice(null);
-      setConnectingStrava(false);
-    } finally {
-      window.clearTimeout(slowTimer);
-      window.clearTimeout(timeoutTimer);
+      const payload = await response.json().catch(() => null);
+      setConnectError(payload?.detail ?? `Atlas returned ${response.status}`);
+    } catch {
+      setConnectError("Atlas backend is not reachable. Make sure the local backend is running on port 8000.");
     }
+    setConnecting(false);
   }
 
-  async function syncStrava() {
+  async function syncGarmin() {
     setImporting(true);
     setApiError(null);
     try {
-      const response = await fetch(`${API_URL}/sync/strava`, { method: "POST", credentials: "include" });
+      const response = await fetch(`${API_URL}/sync/garmin`, { method: "POST", credentials: "include" });
       const job = await response.json();
       setImportJob(job);
       if (!response.ok) {
@@ -373,7 +348,7 @@ export default function Home() {
     if (!importing || !importJob) return;
     const timer = window.setInterval(async () => {
       try {
-        const response = await fetch(`${API_URL}/sync/strava/latest`, { credentials: "include" });
+        const response = await fetch(`${API_URL}/sync/garmin/latest`, { credentials: "include" });
         if (!response.ok) return;
         const job = await response.json();
         setImportJob(job);
@@ -528,10 +503,10 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand">Atlas</div>
         <section>
-          <h2>Strava</h2>
+          <h2>Garmin</h2>
           <div className="connection-status">
-            <strong>{stravaStatus?.connected ? "Connected" : "Not connected"}</strong>
-            {stravaStatus?.athlete_name && <span>{stravaStatus.athlete_name}</span>}
+            <strong>{garminStatus?.connected ? "Connected" : "Not connected"}</strong>
+            {garminStatus?.athlete_name && <span>{garminStatus.athlete_name}</span>}
           </div>
         </section>
         <section>
@@ -622,6 +597,7 @@ export default function Home() {
                 {importJob.status === "failed"
                   ? importJob.error ?? "Failed"
                   : `${importJob.activities_imported} new / ${importJob.activities_seen || "…"} scanned`}
+                {importJob.status === "completed" && importJob.error && <span>{importJob.error}</span>}
               </dd>
             </div>
           )}
@@ -658,20 +634,27 @@ export default function Home() {
 
       <section className="map-wrap">
         <header className="toolbar">
-          <button onClick={syncStrava} disabled={importing || !stravaStatus?.connected}>
-            {importing ? "Syncing…" : "Sync Strava"}
+          <button onClick={syncGarmin} disabled={importing || !garminStatus?.connected}>
+            {importing ? "Syncing…" : "Sync Garmin"}
           </button>
           {apiError && <p className="connect-feedback error" role="status">{apiError}</p>}
-          <div className="connect-action">
-            <button className="primary" onClick={connectStrava} disabled={connectingStrava}>
-              {connectingStrava ? "Connecting…" : stravaStatus?.connected ? "Reconnect Strava" : "Connect Strava"}
-            </button>
-            {(connectNotice || connectError) && (
-              <p className={connectError ? "connect-feedback error" : "connect-feedback"} role="status" aria-live="polite">
-                {connectError ?? connectNotice}
-              </p>
-            )}
-          </div>
+          {!garminStatus?.connected && (
+            <div className="connect-action">
+              <button className="primary" onClick={connectGarmin} disabled={connecting || !garminStatus?.key_configured}>
+                {connecting ? "Connecting…" : "Connect Garmin"}
+              </button>
+              {connectError ? (
+                <p className="connect-feedback error" role="status">{connectError}</p>
+              ) : (
+                garminStatus && !garminStatus.key_configured && !apiError && (
+                  <p className="connect-feedback" role="status">
+                    Create a key on <a href={GARMIN_KEY_URL} target="_blank" rel="noreferrer">Garmin Connect</a>, add it to
+                    .env as GARMIN_PERSONAL_API_KEY, then restart Atlas.
+                  </p>
+                )
+              )}
+            </div>
+          )}
         </header>
         <div ref={mapNode} className="map" />
         {activityCard && <ActivityCard {...activityCard} sports={layers} onClose={closeActivityCard} />}

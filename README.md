@@ -1,6 +1,6 @@
 # Atlas
 
-Atlas is a local-first private training map. It connects to Strava, stores your activities in your own local Postgres/PostGIS database, and renders the unique roads/trails/water you have covered by sport.
+Atlas is a local-first private training map. It connects to Garmin, stores your activities in your own local Postgres/PostGIS database, and renders the unique roads/trails/water you have covered by sport.
 
 The hosted Render/Supabase path is no longer the primary workflow. For this personal atlas, the reliable path is:
 
@@ -14,25 +14,18 @@ Local Postgres + PostGIS
 
 ## What works in the local-first app
 
-- Strava OAuth through the normal Strava API. Do not enter Strava username/password into Atlas.
-- One-click **Sync Strava** from the UI.
-- First sync imports your available Strava GPS history.
-- Later syncs are incremental: Atlas asks Strava only for activities after your newest saved activity, with a small overlap window to avoid missing recent edits.
+- Garmin's official [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api). Do not enter your Garmin password into Atlas.
+- One-click **Sync Garmin** from the UI.
+- For a new atlas, the first sync imports your Garmin GPS history. An atlas that was filled from Strava keeps its activities and continues from the newest one.
+- Later syncs are incremental, with an overlap window to catch late uploads.
 - Existing activities are skipped, so repeated syncs should be fast and idempotent.
-- Webhooks are optional and not needed for the local-first workflow.
 
 ## Requirements
 
 - Docker Desktop, for local Postgres/PostGIS
 - Python 3.11+
 - Node.js 18+
-- A Strava API app
-
-In Strava API settings, set the callback domain to:
-
-```text
-localhost
-```
+- A Garmin Connect account
 
 ## Setup
 
@@ -42,11 +35,10 @@ localhost
    cp .env.example .env
    ```
 
-2. Edit `.env` and set:
+2. Create a key on Garmin Connect's [Personal API Key page](https://connect.garmin.com/app/settings/personalApiToken). Garmin shows it once and it expires after at most a year. Then edit `.env` and set:
 
    ```env
-   STRAVA_CLIENT_ID=your_client_id
-   STRAVA_CLIENT_SECRET=your_client_secret
+   GARMIN_PERSONAL_API_KEY=your_key
    BACKEND_URL=http://localhost:8000
    FRONTEND_URL=http://localhost:3000
    ```
@@ -63,7 +55,7 @@ localhost
    http://localhost:3000
    ```
 
-5. Click **Connect Strava**, approve access, then click **Sync Strava**.
+5. Click **Connect Garmin**, then **Sync Garmin**.
 
 ## Manual startup
 
@@ -92,24 +84,26 @@ npm run dev
 The main endpoint is:
 
 ```text
-POST /sync/strava
+POST /sync/garmin
 ```
 
 By default it performs an incremental sync:
 
-1. Find the newest saved Strava activity in the local database.
-2. Ask Strava for activities after that date minus `STRAVA_SYNC_OVERLAP_DAYS`.
-3. Skip activities already saved locally.
-4. Fetch GPS streams only for new supported activities.
+1. Find the newest saved activity in the local database.
+2. Ask Garmin for activities after that date minus `GARMIN_SYNC_OVERLAP_DAYS`.
+3. Skip activities already saved locally. One that came from Strava is recognized by its start time and linked, not added again.
+4. Download the original file only for new supported activities, oldest first.
 5. Store only newly captured geometry.
 
-For repair/backfill work, the old full-history endpoint still exists:
+An activity that cannot be imported is tried again on every later sync, however old it is.
+
+To check your whole Garmin history and fill any gaps, use:
 
 ```text
-POST /imports/strava/history
+POST /sync/garmin?full=true
 ```
 
-It is intentionally not the primary UI action anymore.
+The Strava endpoints are still in the backend, but the app no longer uses them.
 
 ## On your phone
 
@@ -163,9 +157,7 @@ BOOTSTRAP_POSTGIS_EXTENSION=true
 CREATE_TABLES_ON_STARTUP=true
 RECOVER_JOBS_ON_STARTUP=true
 EMBEDDED_WEBHOOK_WORKER=false
-STRAVA_IMPORT_PAGE_SIZE=30
-STRAVA_SYNC_OVERLAP_DAYS=7
-STRAVA_FULL_IMPORT_EXISTING_STOP_AFTER=30
+GARMIN_SYNC_OVERLAP_DAYS=30
 SESSION_COOKIE_SECURE=false
 SESSION_COOKIE_SAMESITE=lax
 ```
