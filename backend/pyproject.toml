@@ -23,6 +23,10 @@ dev = [
   "pytest-asyncio>=0.24",
 ]
 
+# Without this, the install fails once Atlas has created backend/data for photos.
+[tool.setuptools.packages.find]
+include = ["app*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
