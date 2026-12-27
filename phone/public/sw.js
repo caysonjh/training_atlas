@@ -2,6 +2,7 @@
 // without a signal. Map backgrounds still need a connection.
 const SHELL = "atlas-shell-v1";
 const DATA = "atlas-data";
+const SLOW_MS = 1500;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
@@ -26,6 +27,16 @@ async function networkFirst(request, cacheName) {
   }
 }
 
+// With one bar, a request can hang for a minute. Open what is saved instead, and
+// let the request finish in the background for next time.
+async function savedIfSlow(event) {
+  const network = networkFirst(event.request, SHELL);
+  event.waitUntil(network.catch(() => {}));
+  const saved = await (await caches.open(SHELL)).match(event.request);
+  if (!saved) return network;
+  return Promise.race([network, new Promise((resolve) => setTimeout(resolve, SLOW_MS, saved))]);
+}
+
 async function cacheFirst(request) {
   const cache = await caches.open(SHELL);
   const saved = await cache.match(request);
@@ -42,5 +53,5 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/api/atlas") event.respondWith(networkFirst(request, DATA));
   else if (url.pathname.startsWith("/api/")) return;
   else if (url.pathname.startsWith("/assets/")) event.respondWith(cacheFirst(request));
-  else event.respondWith(networkFirst(request, SHELL));
+  else event.respondWith(savedIfSlow(event));
 });

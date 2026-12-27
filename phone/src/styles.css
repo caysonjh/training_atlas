@@ -380,7 +380,7 @@ p {
   color: var(--ink-soft);
 }
 
-.years {
+.chips {
   display: flex;
   gap: 8px;
   margin: 8px -18px 0;
@@ -389,7 +389,7 @@ p {
   scrollbar-width: none;
 }
 
-.years button {
+.chips button {
   flex: none;
   min-height: 44px;
   padding: 0 16px;
@@ -398,7 +398,7 @@ p {
   font-weight: 600;
 }
 
-.years button[aria-pressed="true"] {
+.chips button[aria-pressed="true"] {
   background: var(--pine);
   color: var(--on-pine);
 }
@@ -443,9 +443,14 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.note {
+  padding: 2px 0 12px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
 .filter-actions {
   display: flex;
-  justify-content: space-between;
   margin: 8px -10px 0;
 }
 
@@ -456,10 +461,6 @@ p {
   font-weight: 600;
 }
 
-.filter-actions button:disabled {
-  opacity: 0.5;
-}
-
 .updated {
   padding: 4px 0 6px;
   color: var(--ink-soft);
@@ -468,13 +469,59 @@ p {
 
 /* Activities at a tapped spot */
 
-.spot ul {
+.visits {
   max-height: 32dvh;
   margin: 4px -18px 0;
-  padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.visits ul {
+  margin: 0;
+  padding: 0;
   list-style: none;
+}
+
+.visits summary {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 18px;
+  background: var(--sheet);
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.visits summary::-webkit-details-marker {
+  display: none;
+}
+
+.visits summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 7px;
+  border: solid var(--pine);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(-45deg);
+}
+
+.visits details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.visits summary .count {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.visits summary:focus-visible,
+.visits li button:focus-visible {
+  outline-offset: -3px;
 }
 
 .spot li button {

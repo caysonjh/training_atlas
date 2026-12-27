@@ -29,3 +29,15 @@ phone/dist/
 phone/.wrangler/
 phone/wrangler.local.jsonc
 phone/.dev.vars
+
+# Impeccable's working files. Shared settings such as config.json stay tracked.
+**/.impeccable/config.local.json
+**/.impeccable/hook.*.json
+**/.impeccable/*.png
+**/.impeccable/review/
+**/.impeccable/questions/
+**/.impeccable/live/
+**/.impeccable/critique/*
+**/.impeccable/audit/*
+!**/.impeccable/critique/ignore.md
+!**/.impeccable/audit/ignore.md

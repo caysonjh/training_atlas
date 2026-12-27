@@ -44,7 +44,8 @@ export function readAtlas(file: AtlasFile): Atlas {
         bounds: boundsOf([line])!,
         meters: lengthMeters(line),
       };
-    });
+    })
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
   const ground = file.coverage.features.map(({ properties, geometry }): NewGround => {
     const lines = geometry.coordinates as Position[][];
     return {

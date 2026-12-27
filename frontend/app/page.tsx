@@ -16,7 +16,7 @@ const layers = [
   { key: "gravel_biking", label: "Gravel biking", color: "#b28747" },
   { key: "running", label: "Running", color: "#2d79a5" },
   { key: "trail_running", label: "Trail running", color: "#8f68b5" },
-  { key: "open_water_swimming", label: "Open-water swimming", color: "#e67e22" }
+  { key: "open_water_swimming", label: "Open-water swimming", color: "#c2317f" }
 ];
 
 // Every activity is drawn as its own see-through line, so ground covered again builds up color.
