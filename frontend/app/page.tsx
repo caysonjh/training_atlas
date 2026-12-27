@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map, StyleSpecification } from "maplibre-gl";
+import ActivityCard, { MapActivity } from "./ActivityCard";
+import DateFilter from "./DateFilter";
+import { ALL_DATES, DateRange, coveragePath, isBackwards, isFiltered, rangeParams } from "./dateRange";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const MAP_STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL;
@@ -68,6 +71,8 @@ async function fetchJson<T>(path: string, fallback: T, options?: RequestInit): P
   }
 }
 
+const LINE_HIT_PIXELS = 6;
+
 export default function Home() {
   const mapNode = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
@@ -81,6 +86,15 @@ export default function Home() {
   const [visibleLayers, setVisibleLayers] = useState<Record<string, boolean>>(
     Object.fromEntries(layers.map((layer) => [layer.key, true]))
   );
+  const [dateRange, setDateRange] = useState<DateRange>(ALL_DATES);
+  const [coverageLoading, setCoverageLoading] = useState(true);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
+  const coverageRequest = useRef<AbortController | null>(null);
+  const [activityCard, setActivityCard] = useState<{ activities: MapActivity[] | null; error: string | null } | null>(null);
+  const activityRequest = useRef<AbortController | null>(null);
+  // Map event handlers outlive a render, so they read the current filters from here.
+  const filtersRef = useRef({ dateRange, visibleLayers });
+  filtersRef.current = { dateRange, visibleLayers };
   const [photosVisible, setPhotosVisible] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importJob, setImportJob] = useState<ImportJob | null>(null);
@@ -100,6 +114,39 @@ export default function Home() {
   const [movingPhoto, setMovingPhoto] = useState(false);
   const [deletingPhoto, setDeletingPhoto] = useState(false);
 
+  async function loadCoverage() {
+    const range = filtersRef.current.dateRange;
+    coverageRequest.current?.abort();
+    const request = new AbortController();
+    coverageRequest.current = request;
+    setCoverageLoading(true);
+    setCoverageError(null);
+    try {
+      const response = await fetch(`${API_URL}${coveragePath(range)}`, { credentials: "include", signal: request.signal });
+      // Signed out is the normal state before connecting, and has no coverage to show.
+      if (!response.ok && response.status !== 401) throw new Error(`Atlas returned ${response.status}`);
+      const payload = response.ok ? await response.json() : { type: "FeatureCollection", features: [] };
+      if (!request.signal.aborted) setCoverage(payload);
+    } catch {
+      if (!request.signal.aborted) setCoverageError("Could not load the map for these dates.");
+    } finally {
+      if (!request.signal.aborted) setCoverageLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isBackwards(dateRange)) return;
+    loadCoverage();
+  }, [dateRange]);
+
+  function closeActivityCard() {
+    activityRequest.current?.abort();
+    setActivityCard(null);
+  }
+
+  // The card describes what is on the map, so it goes when the filters change.
+  useEffect(closeActivityCard, [dateRange, visibleLayers]);
+
   useEffect(() => {
     async function loadAtlas() {
       const backendReachable = await fetch(`${API_URL}/health`, { credentials: "include" })
@@ -107,14 +154,12 @@ export default function Home() {
         .catch(() => false);
       setApiError(backendReachable ? null : "Atlas backend is not reachable. Make sure the local backend is running on port 8000.");
 
-      const [coveragePayload, photoPayload, latestJob, statusPayload, statsPayload] = await Promise.all([
-        fetchJson<FeatureCollection>("/map/coverage", { type: "FeatureCollection", features: [] }),
+      const [photoPayload, latestJob, statusPayload, statsPayload] = await Promise.all([
         fetchJson<Photo[]>("/photos", []),
         fetchJson<ImportJob | null>("/sync/strava/latest", null),
         fetchJson<StravaStatus>("/auth/strava/status", { connected: false }),
         fetchJson<MapStats>("/map/stats", { total_unique_distance_meters: 0 }),
       ]);
-      setCoverage(coveragePayload);
       setPhotos(photoPayload);
       if (latestJob) {
         setImportJob(latestJob);
@@ -189,6 +234,63 @@ export default function Home() {
     }
   }, [visibleLayers, mapReady]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    function lineAt(point: maplibregl.Point) {
+      const visible = layers.map((layer) => layer.key).filter((key) => map!.getLayer(key));
+      if (!visible.length) return false;
+      const hits = map!.queryRenderedFeatures(
+        [
+          [point.x - LINE_HIT_PIXELS, point.y - LINE_HIT_PIXELS],
+          [point.x + LINE_HIT_PIXELS, point.y + LINE_HIT_PIXELS],
+        ],
+        { layers: visible }
+      );
+      return hits.length > 0;
+    }
+
+    async function showActivities(event: maplibregl.MapMouseEvent) {
+      activityRequest.current?.abort();
+      if (!lineAt(event.point)) {
+        setActivityCard(null);
+        return;
+      }
+      const request = new AbortController();
+      activityRequest.current = request;
+      setActivityCard({ activities: null, error: null });
+
+      const filters = filtersRef.current;
+      const edge = map!.unproject([event.point.x + LINE_HIT_PIXELS * Math.SQRT2, event.point.y]);
+      const params = rangeParams(filters.dateRange);
+      params.set("longitude", String(event.lngLat.wrap().lng));
+      params.set("latitude", String(event.lngLat.lat));
+      params.set("radius_meters", String(Math.min(Math.max(event.lngLat.distanceTo(edge), 5), 50000)));
+      for (const layer of layers) {
+        if (filters.visibleLayers[layer.key]) params.append("atlas_type", layer.key);
+      }
+      try {
+        const response = await fetch(`${API_URL}/map/activities?${params}`, { credentials: "include", signal: request.signal });
+        if (!response.ok) throw new Error(`Atlas returned ${response.status}`);
+        const activities = await response.json();
+        if (!request.signal.aborted) setActivityCard({ activities, error: null });
+      } catch {
+        if (!request.signal.aborted) setActivityCard({ activities: null, error: "Could not load the activities here." });
+      }
+    }
+
+    function showPointer(event: maplibregl.MapMouseEvent) {
+      map!.getCanvas().style.cursor = lineAt(event.point) ? "pointer" : "";
+    }
+
+    map.on("click", showActivities);
+    map.on("mousemove", showPointer);
+    return () => {
+      map.off("click", showActivities);
+      map.off("mousemove", showPointer);
+    };
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -277,7 +379,7 @@ export default function Home() {
         setImportJob(job);
         if (job.status === "completed" || job.status === "failed") {
           setImporting(false);
-          setCoverage(await fetchJson<FeatureCollection>("/map/coverage", { type: "FeatureCollection", features: [] }));
+          await loadCoverage();
           setMapStats(await fetchJson<MapStats>("/map/stats", { total_unique_distance_meters: 0 }));
         }
       } catch {
@@ -446,6 +548,16 @@ export default function Home() {
             </label>
           ))}
         </section>
+        <DateFilter
+          range={dateRange}
+          onChange={setDateRange}
+          count={
+            coverageLoading
+              ? null
+              : coverage.features.filter((feature) => visibleLayers[feature.properties?.atlas_type]).length
+          }
+          error={coverageError}
+        />
         <section>
           <h2>Photos</h2>
           <label className="toggle-row">
@@ -496,7 +608,7 @@ export default function Home() {
         </section>
         <dl className="stats">
           <div>
-            <dt>Unique terrain</dt>
+            <dt>Unique terrain{isFiltered(dateRange) && " · all dates"}</dt>
             <dd>{totalUniqueMiles} mi</dd>
           </div>
           <div>
@@ -562,6 +674,7 @@ export default function Home() {
           </div>
         </header>
         <div ref={mapNode} className="map" />
+        {activityCard && <ActivityCard {...activityCard} sports={layers} onClose={closeActivityCard} />}
       </section>
     </main>
   );
