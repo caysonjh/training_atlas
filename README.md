@@ -117,7 +117,7 @@ It is intentionally not the primary UI action anymore.
 
 Your computer sends a finished copy of the map to your own free Cloudflare account. The database stays on your computer.
 
-1. Create a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+1. Use your existing Cloudflare account, or create a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
 2. With the Atlas database running, run:
 
    ```bash

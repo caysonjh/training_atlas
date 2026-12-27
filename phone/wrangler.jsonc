@@ -2,7 +2,7 @@
 // Wrangler records the id of your private storage. Edit this file, not the copy.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "training-atlas",
+  "name": "training-atlas-phone",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
