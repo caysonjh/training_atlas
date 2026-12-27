@@ -105,6 +105,21 @@ POST /sync/garmin?full=true
 
 The Strava endpoints are still in the backend, but the app no longer uses them.
 
+## Dates and activity details
+
+Set **From** and **To** in the sidebar to show only activities from those days, in your own time zone. Click a line to list the activities that passed there, newest first. Both follow the sport toggles.
+
+With no dates set, the map shows unique coverage, where each line belongs to the first activity that covered it. With dates set, it shows the full track of every activity in the range, so routes you had already covered still appear.
+
+The tests for this need a PostGIS database, and are skipped without one:
+
+```bash
+cd backend
+TEST_DATABASE_URL=postgresql+psycopg://atlas:atlas@localhost:5432/atlas pytest
+```
+
+They work in a temporary schema that is rolled back, so your own data is not touched.
+
 ## Photo storage
 
 Photo uploads are saved locally under `backend/data/photos/` and served by FastAPI at `/media/photos/...`. MinIO/S3 settings are legacy and are not required for the local-first workflow.

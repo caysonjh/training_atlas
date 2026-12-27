@@ -15,6 +15,13 @@ class ActivityOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class MapActivityOut(BaseModel):
+    id: int
+    name: str
+    atlas_type: ActivityType
+    started_at: datetime
+
+
 class PhotoOut(BaseModel):
     id: int
     image_url: str
