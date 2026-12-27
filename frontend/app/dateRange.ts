@@ -16,6 +16,11 @@ export function isBackwards(range: DateRange): boolean {
   return Boolean(range.from && range.to && range.from > range.to);
 }
 
+export function isInRange(range: DateRange, time: Date): boolean {
+  if (range.from && time < localMidnight(range.from)) return false;
+  return !range.to || time < localMidnight(range.to, 1);
+}
+
 /** Query parameters for the API, whose range includes `start` and excludes `end`. */
 export function rangeParams(range: DateRange): URLSearchParams {
   const params = new URLSearchParams();

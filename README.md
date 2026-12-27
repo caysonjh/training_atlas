@@ -129,7 +129,7 @@ To work on it: `cd phone && npm install && npm test`. `npm run dev` expects `npx
 
 ## Dates and activity details
 
-Set **From** and **To** in the sidebar to show only activities from those days, in your own time zone. Click a line to list the activities that passed there, newest first. Both follow the sport toggles.
+Set **From** and **To** in the sidebar to show only activities from those days, in your own time zone. Click a line to list the activities that passed there, newest first. Both follow the sport toggles and work in the heatmap too.
 
 With no dates set, the map shows unique coverage, where each line belongs to the first activity that covered it. With dates set, it shows the full track of every activity in the range, so routes you had already covered still appear.
 
@@ -165,7 +165,8 @@ SESSION_COOKIE_SAMESITE=lax
 ## Notes
 
 - Atlas maps exact traveled GPS paths rather than official road segments.
-- Repeated routes do not visually thicken the atlas.
+- Repeated routes do not visually thicken the atlas. Switch to **Heatmap** above the map to see where you train most: it draws every saved track, so repeated routes get darker.
+- The heatmap reads `GET /map/heatmap`, a GeoJSON FeatureCollection with one track per mapped activity.
 - Pool swims are ignored; only GPS-bearing open-water swims are mapped.
 - Photo markers are uploaded manually and stored under `backend/data/photos/` in the local-first app.
 - Future hosted deployment can still be revisited later, but local-first removes the Render memory and Supabase pooler failure modes from daily use.

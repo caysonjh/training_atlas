@@ -297,6 +297,66 @@ h2 {
   background: #d85e32;
 }
 
+.view-switch {
+  position: absolute;
+  z-index: 2;
+  top: 22px;
+  left: 24px;
+  display: flex;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(249, 247, 242, 0.96);
+  padding: 3px;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.05);
+}
+
+.view-switch button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.view-switch button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+
+.heatmap-legend {
+  position: absolute;
+  z-index: 2;
+  top: 76px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(249, 247, 242, 0.96);
+  padding: 9px 12px;
+  font-size: 0.82rem;
+}
+
+.heatmap-legend button {
+  border: 0;
+  background: transparent;
+  color: #9f3f21;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* The color the heatmap layers in page.tsx add up to after 1, 2, 5, 10, 20 and 50 passes. */
+.heatmap-ramp {
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e4ad89, #d98757, #c05928, #a53e19, #872910, #66190a);
+}
+
 .connect-action {
   display: grid;
   justify-items: end;
@@ -522,6 +582,14 @@ h2 {
 
   .map-wrap {
     min-height: 68vh;
+  }
+
+  .view-switch {
+    top: 84px;
+  }
+
+  .heatmap-legend {
+    top: 138px;
   }
 
   .photo-viewer {
