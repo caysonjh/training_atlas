@@ -111,6 +111,28 @@ POST /imports/strava/history
 
 It is intentionally not the primary UI action anymore.
 
+## On your phone
+
+`phone/` is a separate version of Atlas made for a phone. It has the atlas and heatmap, 3D terrain with a height slider, year and sport filters, and a tap to see every activity that passed a spot. It works while your computer is off, and opens without a signal once it has loaded.
+
+Your computer sends a finished copy of the map to your own free Cloudflare account. The database stays on your computer.
+
+1. Use your existing Cloudflare account, or create a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+2. With the Atlas database running, run:
+
+   ```bash
+   ./scripts/publish_phone.sh
+   ```
+
+   It asks you to sign in to Cloudflare the first time, then prints the phone's web address and passcode. Save the passcode.
+3. Open the address on your phone and sign in. In Safari, use **Share → Add to Home Screen** to keep it as an app. If the new icon asks for the passcode again, enter it once more.
+
+After a sync, send the new activities with `./scripts/publish_phone.sh --map-only`. To sign every phone out, run it with `--new-passcode`.
+
+What leaves your computer: activity names, dates, sports and routes. Private activities and photos are not sent. The map is only returned after signing in, and it can only be uploaded through your Cloudflare login. Map backgrounds come from [OpenFreeMap](https://openfreemap.org) and the public terrain tiles on AWS, so those services see which areas you look at.
+
+To work on it: `cd phone && npm install && npm test`. `npm run dev` expects `npx wrangler dev` alongside it, with `PHONE_PASSCODE` set in `phone/.dev.vars`.
+
 ## Dates and activity details
 
 Set **From** and **To** in the sidebar to show only activities from those days, in your own time zone. Click a line to list the activities that passed there, newest first. Both follow the sport toggles.
