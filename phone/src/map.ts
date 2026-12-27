@@ -1,4 +1,4 @@
-import maplibregl, { type GeoJSONSource, type Map, type StyleSpecification } from "maplibre-gl";
+import maplibregl, { type GeoJSONSource, type LayerSpecification, type LineLayerSpecification, type Map, type StyleSpecification } from "maplibre-gl";
 import type { Bounds, Position } from "./geo";
 import type { HeatFeatures } from "./heat";
 import { SPORTS } from "./sports";
@@ -13,15 +13,11 @@ const TERRAIN_TILES = DEMO
   ? new URL("./demo/dem/", document.baseURI).href + "{z}/{x}/{y}.png"
   : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 const TERRAIN_CREDIT = '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain: Mapzen</a>';
-const MAP_CREDIT =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Heat ramp by times covered. The legend in the dock is drawn from the same stops. */
 export const HEAT_COLORS = ["#6b4fa0", "#b0407f", "#ec6a5c", "#fdb472", "#fdf3c0"];
-
-const carto = (name: string) => ["a", "b", "c", "d"].map((host) => `https://${host}.basemaps.cartocdn.com/${name}/{z}/{x}/{y}@2x.png`);
 
 function dem(): StyleSpecification["sources"][string] {
   return {
@@ -36,47 +32,30 @@ function dem(): StyleSpecification["sources"][string] {
 }
 
 function baseStyle(): StyleSpecification {
-  const raster = (name: string): StyleSpecification["sources"][string] => ({
-    type: "raster",
-    tiles: carto(name),
-    tileSize: 256,
-    maxzoom: 20,
-    attribution: MAP_CREDIT,
-  });
   return {
     version: 8,
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
       // MapLibre asks for shading and 3D ground to use separate sources.
       relief: dem(),
       ground: dem(),
-      ...(DEMO
-        ? {}
-        : {
-            "roads-atlas": raster("light_nolabels"),
-            "names-atlas": raster("light_only_labels"),
-            "roads-heat": raster("dark_nolabels"),
-            "names-heat": raster("dark_only_labels"),
-          }),
+      // Roads, trails, water and names. Free and keyless: https://openfreemap.org
+      ...(DEMO ? {} : { places: { type: "vector", url: "https://tiles.openfreemap.org/planet" } as const }),
       coverage: { type: "geojson", data: EMPTY },
       heat: { type: "geojson", data: EMPTY },
       route: { type: "geojson", data: EMPTY },
     },
     layers: [
       { id: "paper", type: "background", paint: { "background-color": "#dfe8d2" } },
-      ...(DEMO ? [] : [
-        { id: "roads-atlas", type: "raster", source: "roads-atlas" } as const,
-        { id: "roads-heat", type: "raster", source: "roads-heat" } as const,
-      ]),
       {
         id: "land-atlas",
         type: "color-relief",
         source: "relief",
         paint: {
-          "color-relief-opacity": DEMO ? 1 : 0.62,
           // Atlas plate tints: green lowland, buff upland, near-white summits.
           "color-relief-color": [
             "interpolate", ["linear"], ["elevation"],
-            -200, "#8fbccd", -1, "#b5d5de", 0, "#cfe0b8", 400, "#d9e5c0", 1200, "#e6e6c4",
+            0, "#cfe0b8", 400, "#d9e5c0", 1200, "#e6e6c4",
             1800, "#ecdfbd", 2500, "#e8d6bd", 3200, "#f1ebe2", 4000, "#ffffff",
           ],
         },
@@ -86,10 +65,9 @@ function baseStyle(): StyleSpecification {
         type: "color-relief",
         source: "relief",
         paint: {
-          "color-relief-opacity": DEMO ? 1 : 0.55,
           "color-relief-color": [
             "interpolate", ["linear"], ["elevation"],
-            -1, "#0d1c2b", 0, "#14283a", 1500, "#1c3245", 2800, "#29404f", 4000, "#3b5260",
+            0, "#14283a", 1500, "#1c3245", 2800, "#29404f", 4000, "#3b5260",
           ],
         },
       },
@@ -117,6 +95,7 @@ function baseStyle(): StyleSpecification {
           "hillshade-accent-color": "#0b1722",
         },
       },
+      ...(DEMO ? [] : [...ways("atlas"), ...ways("heat")]),
       {
         id: "coverage-edge",
         type: "line",
@@ -166,13 +145,83 @@ function baseStyle(): StyleSpecification {
         layout: { "line-join": "round", "line-cap": "round" },
         paint: { "line-color": "#14332a", "line-width": lineWidth(2.5) },
       },
-      ...(DEMO ? [] : [
-        { id: "names-atlas", type: "raster", source: "names-atlas" } as const,
-        { id: "names-heat", type: "raster", source: "names-heat" } as const,
-      ]),
+      ...(DEMO ? [] : [...names("atlas"), ...names("heat")]),
     ],
     sky: SKY.atlas,
   };
+}
+
+type Ink = { water: string; road: string; street: string; trail: string; name: string; halo: string };
+const INK: Record<Mode, Ink> = {
+  atlas: { water: "#a9cfdc", road: "#fffdf6", street: "#fffdf6", trail: "#8a6a4a", name: "#2c4038", halo: "#f3f5e8" },
+  heat: { water: "#0b1826", road: "#48627a", street: "#334b60", trail: "#5b7386", name: "#c6d5dc", halo: "#14283a" },
+};
+
+/** Water, roads and trails, drawn under your own routes. */
+function ways(mode: Mode): LayerSpecification[] {
+  const ink = INK[mode];
+  const line = (id: string, minzoom: number, classes: string[], paint: LineLayerSpecification["paint"]): LayerSpecification => ({
+    id: `${id}-${mode}`,
+    type: "line",
+    source: "places",
+    "source-layer": "transportation",
+    minzoom,
+    filter: ["match", ["get", "class"], classes, true, false],
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint,
+  });
+  return [
+    { id: `lake-${mode}`, type: "fill", source: "places", "source-layer": "water", paint: { "fill-color": ink.water } },
+    {
+      id: `river-${mode}`, type: "line", source: "places", "source-layer": "waterway", minzoom: 9,
+      paint: { "line-color": ink.water, "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.6, 15, 3] },
+    },
+    line("trail", 11.5, ["path", "track"], {
+      "line-color": ink.trail, "line-opacity": 0.75, "line-dasharray": [2.5, 1.8],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.7, 16, 1.6],
+    }),
+    line("street", 12, ["minor", "service", "tertiary"], {
+      "line-color": ink.street, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 16, 5],
+    }),
+    line("road", 6, ["motorway", "trunk", "primary", "secondary"], {
+      "line-color": ink.road, "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 11, 1.8, 16, 8],
+    }),
+  ];
+}
+
+/** Names stay upright in 3D because they are drawn over the ground, not on it. */
+function names(mode: Mode): LayerSpecification[] {
+  const ink = INK[mode];
+  const paint = { "text-color": ink.name, "text-halo-color": ink.halo, "text-halo-width": 1.6 };
+  const name: maplibregl.ExpressionSpecification = ["coalesce", ["get", "name:en"], ["get", "name"]];
+  return [
+    {
+      id: `way-name-${mode}`, type: "symbol", source: "places", "source-layer": "transportation_name", minzoom: 13,
+      layout: { "symbol-placement": "line", "text-field": name, "text-font": ["Noto Sans Regular"], "text-size": 12 },
+      paint,
+    },
+    {
+      id: `peak-${mode}`, type: "symbol", source: "places", "source-layer": "mountain_peak", minzoom: 10.5,
+      filter: ["has", "name"],
+      layout: {
+        "text-field": ["concat", name, ["case", ["has", "ele_ft"], ["concat", "\n", ["number-format", ["get", "ele_ft"], {}], " ft"], ""]],
+        "text-font": ["Noto Sans Italic"], "text-size": 12, "symbol-sort-key": ["get", "rank"],
+      },
+      paint,
+    },
+    {
+      id: `town-${mode}`, type: "symbol", source: "places", "source-layer": "place",
+      filter: ["match", ["get", "class"], ["city", "town", "village"], true, false],
+      layout: {
+        "text-field": name,
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["match", ["get", "class"], "city", 16, "town", 14, 12],
+        "text-max-width": 7,
+        "symbol-sort-key": ["get", "rank"],
+      },
+      paint,
+    },
+  ];
 }
 
 const SKY: Record<Mode, NonNullable<StyleSpecification["sky"]>> = {

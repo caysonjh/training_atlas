@@ -129,7 +129,7 @@ Your computer sends a finished copy of the map to your own free Cloudflare accou
 
 After a sync, send the new activities with `./scripts/publish_phone.sh --map-only`. To sign every phone out, run it with `--new-passcode`.
 
-What leaves your computer: activity names, dates, sports and routes. Private activities and photos are not sent. The map is only returned after signing in, and it can only be uploaded through your Cloudflare login. Map backgrounds come from CARTO and Mapzen terrain tiles, so those services see which areas you look at.
+What leaves your computer: activity names, dates, sports and routes. Private activities and photos are not sent. The map is only returned after signing in, and it can only be uploaded through your Cloudflare login. Map backgrounds come from [OpenFreeMap](https://openfreemap.org) and the public terrain tiles on AWS, so those services see which areas you look at.
 
 To work on it: `cd phone && npm install && npm test`. `npm run dev` expects `npx wrangler dev` alongside it, with `PHONE_PASSCODE` set in `phone/.dev.vars`.
 

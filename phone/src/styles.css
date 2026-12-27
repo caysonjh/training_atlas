@@ -115,6 +115,12 @@ p {
   left: env(safe-area-inset-left);
 }
 
+/* Leave the buttons on the right uncovered while the credits are open. */
+.map .maplibregl-ctrl-attrib {
+  box-sizing: border-box;
+  max-width: calc(100vw - 92px - env(safe-area-inset-left) - env(safe-area-inset-right));
+}
+
 /* The app has its own button for this. */
 .map .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) {
   display: none;
