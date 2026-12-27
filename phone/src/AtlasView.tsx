@@ -1,8 +1,9 @@
 import maplibregl, { type Map } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { findAreas, nameArea, type Area } from "./areas";
 import { matches, openingBounds, tracksNear, type Atlas, type Filters, type Track } from "./data";
-import { boundsOf, formatMiles, type Position } from "./geo";
+import { boundsOf, formatMiles, type Bounds, type Position } from "./geo";
 import {
   HEAT_COLORS,
   createMap,
@@ -20,6 +21,7 @@ import {
 } from "./map";
 import { Ridge } from "./Ridge";
 import { SPORTS, sportFor } from "./sports";
+import { useGround } from "./useGround";
 import { useHeat } from "./useHeat";
 
 type Spot = { at: Position; tracks: Track[] };
@@ -27,6 +29,8 @@ type Spot = { at: Position; tracks: Track[] };
 const DEMO = import.meta.env.VITE_DEMO === "1";
 const TAP_PIXELS = 18;
 const MIN_TAP_METERS = 25;
+/** More visits than this to one spot are grouped by year. */
+const LONG_LIST = 12;
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
@@ -46,10 +50,17 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   const [spot, setSpot] = useState<Spot | null>(null);
   const [selected, setSelected] = useState<Track | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const placed = useRef<Map | null>(null);
   const locator = useRef<maplibregl.GeolocateControl | null>(null);
 
   const tracks = useMemo(() => atlas.tracks.filter((track) => matches(track, filters)), [atlas, filters]);
-  const ground = useMemo(() => atlas.ground.filter((item) => matches(item, filters)), [atlas, filters]);
+  const { bySport, totalMeters } = useGround(atlas.tracks, filters);
+  const ground = useMemo(() => {
+    if (bySport) return SPORTS.filter(({ key }) => filters.sports.has(key)).map(({ key }) => ({ sport: key, lines: bySport[key].lines }));
+    // Show the ground worked out on the computer while the phone counts. It only suits all years together.
+    return filters.year === null ? atlas.ground.filter((item) => matches(item, filters)) : null;
+  }, [atlas, filters, bySport]);
+  const areas = useMemo(() => findAreas(tracks), [tracks]);
   const heat = useHeat(atlas.tracks, filters, mode === "heat");
 
   useEffect(() => {
@@ -80,8 +91,12 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   }, [map]);
 
   useEffect(() => {
-    const bounds = map && openingBounds(atlas.tracks);
-    if (map && bounds) fit(map, bounds, false);
+    // Newer activities can arrive while the map is open, and must not move it.
+    if (!map || placed.current === map) return;
+    const bounds = openingBounds(atlas.tracks);
+    if (!bounds) return;
+    placed.current = map;
+    fit(map, bounds, false);
   }, [map, atlas]);
 
   useEffect(() => {
@@ -90,7 +105,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", mode === "atlas" ? "#d9e5c8" : "#14283a");
   }, [map, mode]);
   useEffect(() => {
-    if (map) showCoverage(map, ground);
+    if (map && ground) showCoverage(map, ground);
   }, [map, ground]);
   useEffect(() => {
     if (map && heat) showHeat(map, heat.features, heat.max);
@@ -164,16 +179,14 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
     setFullScreen(!fullScreen);
   }
 
-  function showEverything() {
+  function goTo(bounds: Bounds | null) {
     // Close first: the map is framed for the space the closed dock leaves.
     flushSync(() => setFiltersOpen(false));
-    const bounds = boundsOf(tracks.map((track) => track.line));
     if (!map || !bounds) return;
     reserveDock(map, dockNode.current!.offsetHeight, false);
     fit(map, bounds);
   }
 
-  const groundMeters = ground.reduce((sum, item) => sum + item.meters, 0);
   const allSports = filters.sports.size === SPORTS.length;
   const filtered = !allSports || filters.year !== null;
 
@@ -216,7 +229,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
           <section className="panel">
             <div className="summary">
               {mode === "atlas" ? (
-                <p><strong>{formatMiles(groundMeters)}</strong> unique miles{filters.year ? ` in ${filters.year}` : ""}</p>
+                <MileCount meters={tracks.length ? totalMeters : 0} year={filters.year} empty={!tracks.length} />
               ) : (
                 <HeatLegend max={heat?.max ?? null} />
               )}
@@ -229,7 +242,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
               <div className="filters" id="filters">
                 <fieldset>
                   <legend>Year</legend>
-                  <div className="years">
+                  <div className="chips">
                     {[null, ...atlas.years].map((year) => (
                       <button key={year ?? "all"} aria-pressed={filters.year === year} onClick={() => setFilters({ ...filters, year })}>
                         {year ?? "All years"}
@@ -243,7 +256,6 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                     // Every sport keeps its numbers, ticked or not, so they can be compared.
                     const only: Filters = { sports: new Set([sport.key]), year: filters.year };
                     const count = atlas.tracks.filter((track) => matches(track, only)).length;
-                    const unique = atlas.ground.reduce((sum, item) => sum + (matches(item, only) ? item.meters : 0), 0);
                     return (
                       <label key={sport.key} className="sport">
                         <input
@@ -260,13 +272,24 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                           {sport.label}
                           <span className="count">{plural(count, "activity", "activities")}</span>
                         </span>
-                        <span className="sport-miles">{formatMiles(unique)}</span>
+                        <span className="sport-miles">{bySport ? formatMiles(bySport[sport.key].meters) : "…"}</span>
                       </label>
                     );
                   })}
                 </fieldset>
+                <p className="note">Ground you cover in two sports counts once in the total.</p>
+                {tracks.length > 0 && (
+                  <fieldset>
+                    <legend>Go to</legend>
+                    <div className="chips">
+                      {areas.map((area) => (
+                        <AreaButton key={area.center.join()} area={area} onChoose={() => goTo(area.bounds)} />
+                      ))}
+                      {areas.length > 1 && <button onClick={() => goTo(boundsOf(tracks.map((track) => track.line)))}>Everywhere</button>}
+                    </div>
+                  </fieldset>
+                )}
                 <div className="filter-actions">
-                  <button onClick={showEverything} disabled={!tracks.length}>Show it all on the map</button>
                   {!DEMO && <button onClick={onSignOut}>Sign out</button>}
                 </div>
                 {DEMO ? (
@@ -288,6 +311,23 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   );
 }
 
+function MileCount({ meters, year, empty }: { meters: number | null; year: number | null; empty: boolean }) {
+  if (empty) return <p>Nothing matches this filter</p>;
+  if (meters === null) return <p>Counting unique miles</p>;
+  return <p><strong>{formatMiles(meters)}</strong> unique miles{year ? ` in ${year}` : ""}</p>;
+}
+
+function AreaButton({ area, onChoose }: { area: Area; onChoose: () => void }) {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    if (!DEMO) void nameArea(area).then((found) => current && setName(found));
+    return () => void (current = false);
+  }, [area]);
+  const count = plural(area.count, "activity", "activities");
+  return <button onClick={onChoose} aria-label={name ? `${name}, ${count}` : undefined}>{name ?? count}</button>;
+}
+
 function HeatLegend({ max }: { max: number | null }) {
   if (max === null) return <p>Counting repeats</p>;
   if (max === 0) return <p>Nothing matches this filter</p>;
@@ -303,24 +343,40 @@ function HeatLegend({ max }: { max: number | null }) {
 type SpotCardProps = { spot: Spot; selected: Track | null; onChoose: (track: Track) => void; onClose: () => void };
 
 function SpotCard({ spot, selected, onChoose, onClose }: SpotCardProps) {
+  const years = [...new Set(spot.tracks.map((track) => track.startedAt.getFullYear()))];
+  const list = (tracks: Track[]) => (
+    <ul>
+      {tracks.map((track) => (
+        <li key={track.id}>
+          <button aria-pressed={selected?.id === track.id} onClick={() => onChoose(track)}>
+            <span className="swatch" style={{ background: sportFor(track.sport)?.color }} />
+            <span className="track-name">{track.name}</span>
+            <span className="track-miles">{formatMiles(track.meters)} mi</span>
+            <span className="track-date">{dateFormat.format(track.startedAt)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section className="panel spot">
       <div className="summary">
         <h2>{spot.tracks.length === 1 ? "You’ve been here once" : `You’ve been here ${spot.tracks.length.toLocaleString("en-US")} times`}</h2>
         <button className="filter-button" onClick={onClose}>Close</button>
       </div>
-      <ul>
-        {spot.tracks.map((track) => (
-          <li key={track.id}>
-            <button aria-pressed={selected?.id === track.id} onClick={() => onChoose(track)}>
-              <span className="swatch" style={{ background: sportFor(track.sport)?.color }} />
-              <span className="track-name">{track.name}</span>
-              <span className="track-miles">{formatMiles(track.meters)} mi</span>
-              <span className="track-date">{dateFormat.format(track.startedAt)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="visits">
+        {spot.tracks.length <= LONG_LIST || years.length === 1
+          ? list(spot.tracks)
+          : years.map((year) => {
+              const visits = spot.tracks.filter((track) => track.startedAt.getFullYear() === year);
+              return (
+                <details key={`${spot.at.join()} ${year}`}>
+                  <summary><span>{year}</span><span className="count">{plural(visits.length, "time", "times")}</span></summary>
+                  {list(visits)}
+                </details>
+              );
+            })}
+      </div>
     </section>
   );
 }

@@ -18,7 +18,7 @@ const TERRAIN_CREDIT = '<a href="https://github.com/tilezen/joerd/blob/master/do
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Heat ramp by times covered. The legend in the dock is drawn from the same stops. */
-export const HEAT_COLORS = ["#6b4fa0", "#b0407f", "#ec6a5c", "#fdb472", "#fdf3c0"];
+export const HEAT_COLORS = ["#8f7ad6", "#d4699f", "#f28a68", "#fdb472", "#fdf3c0"];
 
 function dem(): StyleSpecification["sources"][string] {
   return {
@@ -258,6 +258,12 @@ export function createMap(container: HTMLElement): Map {
     canvasContextAttributes: { antialias: true },
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
+  // The credits open by themselves; fold them behind their button once they have been seen.
+  setTimeout(() => {
+    const credits = container.querySelector(".maplibregl-ctrl-attrib");
+    credits?.classList.remove("maplibregl-compact-show");
+    credits?.removeAttribute("open");
+  }, 5000);
   map.touchZoomRotate.setZoomRate(1.2);
   return map;
 }
@@ -359,13 +365,12 @@ export function reserveDock(map: Map, dockHeight: number, animate: boolean) {
 }
 
 export function fit(map: Map, bounds: Bounds, animate = true) {
-  // Added to the space already reserved for the dock.
-  const padding = { top: 60, left: 24, right: 24, bottom: 24 };
+  // Added to the space already reserved for the dock. The right side clears the round buttons.
+  const padding = { top: 60, left: 24, right: 76, bottom: 24 };
   const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14, bearing: map.getBearing() });
-  const center: Position = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
   // Tilted, the far half of the view shrinks, so step back a little to keep all of it in frame.
   const zoom = (camera?.zoom ?? 0) - (map.getTerrain() ? 0.4 : 0);
-  if (camera) move(map, { center, zoom }, animate ? 1100 : 0);
+  if (camera) move(map, { center: camera.center, zoom }, animate ? 1100 : 0);
 }
 
 const motion = (duration: number) => (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration);

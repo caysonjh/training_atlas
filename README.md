@@ -109,6 +109,8 @@ The Strava endpoints are still in the backend, but the app no longer uses them.
 
 `phone/` is a separate version of Atlas made for a phone. It has the atlas and heatmap, 3D terrain with a height slider, year and sport filters, and a tap to see every activity that passed a spot. It works while your computer is off, and opens without a signal once it has loaded.
 
+The phone works out unique miles itself, from the full routes: ground within about 20 m of an earlier route is a repeat, and a road used for two sports counts once in the total. The desktop still counts anything more than about 3 m away as new, so its total is higher.
+
 Your computer sends a finished copy of the map to your own free Cloudflare account. The database stays on your computer.
 
 1. Use your existing Cloudflare account, or create a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
