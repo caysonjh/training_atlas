@@ -136,6 +136,12 @@ h2 {
   font-size: 1rem;
 }
 
+.import-status span {
+  display: block;
+  color: #9f3f21;
+  font-size: 0.82rem;
+}
+
 .map-wrap {
   position: relative;
 }

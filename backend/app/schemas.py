@@ -55,5 +55,11 @@ class StravaStatusOut(BaseModel):
     athlete_id: int | None = None
 
 
+class GarminStatusOut(BaseModel):
+    key_configured: bool
+    connected: bool
+    athlete_name: str | None = None
+
+
 class MapStatsOut(BaseModel):
     total_unique_distance_meters: float

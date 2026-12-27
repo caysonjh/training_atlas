@@ -24,3 +24,10 @@ def get_current_user(session: str | None = Cookie(default=None), db: Session = D
     if not user:
         raise HTTPException(status_code=401, detail="Unknown user")
     return user
+
+
+def get_optional_user(session: str | None = Cookie(default=None), db: Session = Depends(get_db)) -> User | None:
+    try:
+        return get_current_user(session, db)
+    except HTTPException:
+        return None

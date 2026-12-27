@@ -31,7 +31,7 @@ check_free_port() {
 
 if [ ! -f .env ]; then
   cp .env.example .env
-  echo "Created .env from .env.example. Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET before connecting Strava."
+  echo "Created .env from .env.example. Add GARMIN_PERSONAL_API_KEY before connecting Garmin."
 fi
 
 ports_available=1
@@ -54,8 +54,10 @@ if [ ! -d backend/.venv ]; then
   python3 -m venv backend/.venv
 fi
 
-if [ ! -x backend/.venv/bin/uvicorn ]; then
+# Reinstall whenever the dependencies have changed since the last install.
+if ! cmp -s backend/pyproject.toml backend/.venv/installed-pyproject.toml; then
   backend/.venv/bin/pip install -e "backend[dev]"
+  cp backend/pyproject.toml backend/.venv/installed-pyproject.toml
 fi
 
 if [ ! -d frontend/node_modules ]; then

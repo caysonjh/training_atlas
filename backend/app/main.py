@@ -2,7 +2,9 @@ import hashlib
 import hmac
 import time
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -10,11 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from .auth import create_session_token, get_current_user
+from .auth import create_session_token, get_current_user, get_optional_user
 from .config import settings
 from .db import Base, SessionLocal, engine, get_db
 from .models import Activity, ImportJob, ImportJobStatus, PhotoMarker, StravaWebhookJob, User, WebhookJobStatus
-from .schemas import ActivityOut, ImportJobOut, MapStatsOut, PhotoOut, PhotoUpdate, StravaStatusOut
+from .schemas import ActivityOut, GarminStatusOut, ImportJobOut, MapStatsOut, PhotoOut, PhotoUpdate, StravaStatusOut
 from .services.strava import exchange_code, oauth_url, upsert_user_and_connection
 
 app = FastAPI(title="Atlas API")
@@ -48,6 +50,15 @@ async def startup() -> None:
             connection.execute(text("CREATE INDEX IF NOT EXISTS ix_raw_tracks_geometry ON raw_tracks USING gist (geometry)"))
             connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_captured_geometries_geometry ON captured_geometries USING gist (geometry)")
+            )
+            # Databases created before the switch to Garmin.
+            connection.execute(text("ALTER TABLE activities ALTER COLUMN strava_activity_id DROP NOT NULL"))
+            connection.execute(text("ALTER TABLE activities ADD COLUMN IF NOT EXISTS garmin_activity_id BIGINT"))
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS activities_user_id_garmin_activity_id_key "
+                    "ON activities (user_id, garmin_activity_id)"
+                )
             )
     if settings.recover_jobs_on_startup:
         with SessionLocal() as db:
@@ -98,6 +109,69 @@ async def strava_callback(code: str, db: Session = Depends(get_db)):
     return response
 
 
+def _is_local_request(request: Request) -> bool:
+    """Whether Atlas runs on this computer and was opened from it."""
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    return (
+        urlsplit(settings.backend_url).hostname in local_hosts
+        and request.url.hostname in local_hosts
+        and request.client is not None
+        and request.client.host in local_hosts
+    )
+
+
+@app.get("/auth/garmin/status", response_model=GarminStatusOut)
+def garmin_status(current_user: User | None = Depends(get_optional_user)):
+    key_configured = bool(settings.garmin_personal_api_key.strip())
+    return GarminStatusOut(
+        key_configured=key_configured,
+        connected=key_configured and current_user is not None,
+        athlete_name=current_user.display_name if current_user else None,
+    )
+
+
+@app.post("/auth/garmin/connect", response_model=GarminStatusOut)
+async def connect_garmin(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Check the Garmin key and sign in.
+
+    Signing in used to rely on Strava. The atlas on this computer belongs to whoever is using it, so
+    a local request is signed in as its one user, which is created for a new atlas.
+    """
+    if not current_user and not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Garmin sign-in only works on the computer that runs Atlas")
+    from .services.garmin import GarminClient, GarminError
+
+    try:
+        async with GarminClient(settings.garmin_personal_api_key):
+            pass
+    except GarminError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach Garmin. Try again in a moment.") from exc
+
+    if not current_user:
+        users = db.scalars(select(User).limit(2)).all()
+        if len(users) > 1:
+            raise HTTPException(status_code=409, detail="This atlas has more than one user, so Atlas cannot tell who you are")
+        current_user = users[0] if users else User(display_name="Athlete")
+        db.add(current_user)
+        db.commit()
+    response.set_cookie(
+        key="session",
+        value=create_session_token(current_user.id),
+        max_age=365 * 24 * 60 * 60,
+        httponly=True,
+        samesite=settings.session_cookie_samesite,
+        secure=settings.session_cookie_secure,
+    )
+    return GarminStatusOut(key_configured=True, connected=True, athlete_name=current_user.display_name)
+
+
 def _latest_active_import_job(db: Session, user_id: int) -> ImportJob | None:
     return db.scalar(
         select(ImportJob)
@@ -132,6 +206,33 @@ def _create_import_job(db: Session, user_id: int) -> ImportJob:
     db.commit()
     db.refresh(job)
     return job
+
+
+@app.post("/sync/garmin", response_model=ImportJobOut)
+async def sync_garmin(
+    background_tasks: BackgroundTasks,
+    full: bool = Query(default=False, description="Check your whole Garmin history, not just recent activities"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    active_job = _latest_active_import_job(db, current_user.id)
+    if active_job:
+        if not _is_stale_import_job(active_job):
+            return active_job
+        _fail_stale_import_job(db, active_job)
+    job = _create_import_job(db, current_user.id)
+    from .services.garmin_sync import run_garmin_sync
+
+    background_tasks.add_task(run_garmin_sync, job.id, full=full)
+    return job
+
+
+@app.get("/sync/garmin/latest", response_model=ImportJobOut | None)
+def latest_garmin_sync(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return _latest_import_job(db, current_user.id)
 
 
 @app.post("/sync/strava", response_model=ImportJobOut)
