@@ -41,6 +41,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   const [ridge, setRidge] = useState<number[] | null>(null);
   const [bearing, setBearing] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [filters, setFilters] = useState<Filters>({ sports: new Set(SPORTS.map((sport) => sport.key)), year: null });
   const [spot, setSpot] = useState<Spot | null>(null);
   const [selected, setSelected] = useState<Track | null>(null);
@@ -156,6 +157,13 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
     if (map) fit(map, track.bounds);
   }
 
+  function toggleFullScreen() {
+    setFiltersOpen(false);
+    setSpot(null);
+    setSelected(null);
+    setFullScreen(!fullScreen);
+  }
+
   function showEverything() {
     // Close first: the map is framed for the space the closed dock leaves.
     flushSync(() => setFiltersOpen(false));
@@ -174,15 +182,20 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
       <div ref={mapNode} className="map" aria-label="Map of your training" />
 
       <div className="tools">
-        <button className={threeD ? "tool on" : "tool"} aria-pressed={threeD} onClick={toggleThreeD}>
-          3D<span className="visually-hidden"> terrain</span>
+        <button className="tool" aria-label="Full screen map" aria-pressed={fullScreen} onClick={toggleFullScreen}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="stroked">
+            <path d={fullScreen ? "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" : "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"} />
+          </svg>
         </button>
-        {"geolocation" in navigator && window.isSecureContext && (
+        {!fullScreen && <button className={threeD ? "tool on" : "tool"} aria-pressed={threeD} onClick={toggleThreeD}>
+          3D<span className="visually-hidden"> terrain</span>
+        </button>}
+        {!fullScreen && "geolocation" in navigator && window.isSecureContext && (
           <button className="tool" aria-label="Show where I am" onClick={() => { setLocationError(null); locator.current?.trigger(); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.8 10.6l7 2.6 2.6 7Z" /></svg>
           </button>
         )}
-        {Math.abs(bearing) > 1 && (
+        {!fullScreen && Math.abs(bearing) > 1 && (
           <button className="tool" aria-label="Turn north up" onClick={() => map && move(map, { bearing: 0 }, 500)}>
             <svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${-bearing}deg)` }}>
               <path d="M12 2.5 16 12H8Z" /><path className="faint" d="M12 21.5 8 12h8Z" />
@@ -193,7 +206,8 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
 
       {locationError && <p className="toast" role="status" onClick={() => setLocationError(null)}>{locationError}</p>}
 
-      <div className="dock" ref={dockNode}>
+      {/* In full screen the dock only comes back to describe a route you tap. */}
+      <div className="dock" ref={dockNode} hidden={fullScreen && !spot}>
         {threeD && !filtersOpen && !spot && <Ridge heights={ridge} value={exaggeration} onChange={changeExaggeration} />}
 
         {spot && !filtersOpen ? (
@@ -202,7 +216,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
           <section className="panel">
             <div className="summary">
               {mode === "atlas" ? (
-                <p><strong>{formatMiles(groundMeters)} miles</strong> of new ground{filters.year ? ` in ${filters.year}` : ""}</p>
+                <p><strong>{formatMiles(groundMeters)}</strong> unique miles{filters.year ? ` in ${filters.year}` : ""}</p>
               ) : (
                 <HeatLegend max={heat?.max ?? null} />
               )}
@@ -223,10 +237,13 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                     ))}
                   </div>
                 </fieldset>
-                <fieldset>
-                  <legend>Sports</legend>
+                <fieldset className="sports">
+                  <legend><span>Sports</span><span>Unique miles</span></legend>
                   {SPORTS.map((sport) => {
-                    const count = atlas.tracks.filter((track) => track.sport === sport.key && (filters.year === null || track.startedAt.getFullYear() === filters.year)).length;
+                    // Every sport keeps its numbers, ticked or not, so they can be compared.
+                    const only: Filters = { sports: new Set([sport.key]), year: filters.year };
+                    const count = atlas.tracks.filter((track) => matches(track, only)).length;
+                    const unique = atlas.ground.reduce((sum, item) => sum + (matches(item, only) ? item.meters : 0), 0);
                     return (
                       <label key={sport.key} className="sport">
                         <input
@@ -239,8 +256,11 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                           }}
                         />
                         <span className="swatch" style={{ background: sport.color }} />
-                        <span>{sport.label}</span>
-                        <span className="count">{count.toLocaleString("en-US")}</span>
+                        <span>
+                          {sport.label}
+                          <span className="count">{plural(count, "activity", "activities")}</span>
+                        </span>
+                        <span className="sport-miles">{formatMiles(unique)}</span>
                       </label>
                     );
                   })}
@@ -259,10 +279,10 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
           </section>
         )}
 
-        <div className="modes" role="group" aria-label="Map type">
+        {!fullScreen && <div className="modes" role="group" aria-label="Map type">
           <button aria-pressed={mode === "atlas"} onClick={() => setMode("atlas")}>Atlas</button>
           <button aria-pressed={mode === "heat"} onClick={() => setMode("heat")}>Heatmap</button>
-        </div>
+        </div>}
       </div>
     </main>
   );
