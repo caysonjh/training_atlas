@@ -186,10 +186,25 @@ p {
   top: calc(env(safe-area-inset-top) + 14px);
   left: 52px;
   right: 76px;
-  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 6px 14px;
   border-radius: 10px;
   background: var(--ink);
   color: var(--sheet);
+}
+
+.toast p {
+  flex: 1;
+  padding: 6px 0;
+}
+
+.toast button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 600;
 }
 
 /* Dock: everything used often sits within reach of a thumb. */
@@ -225,6 +240,11 @@ p {
   font-weight: 800;
 }
 
+/* Focused by the app when the card opens, not something to press. */
+.summary h2:focus {
+  outline: none;
+}
+
 .summary h2 {
   font-size: 1.1875rem;
   font-weight: 800;
@@ -237,6 +257,10 @@ p {
   padding: 0 10px;
   color: var(--pine);
   font-weight: 600;
+}
+
+.filter-button.clear {
+  margin-left: auto;
 }
 
 .filter-button.active {

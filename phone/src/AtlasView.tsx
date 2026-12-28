@@ -20,6 +20,7 @@ import {
   type Mode,
 } from "./map";
 import { Ridge } from "./Ridge";
+import { savedFilters, saveFilters } from "./saved";
 import { SPORTS, sportFor } from "./sports";
 import { useGround } from "./useGround";
 import { useHeat } from "./useHeat";
@@ -29,6 +30,9 @@ type Spot = { at: Position; tracks: Track[] };
 const DEMO = import.meta.env.VITE_DEMO === "1";
 const TAP_PIXELS = 18;
 const MIN_TAP_METERS = 25;
+const MESSAGE_MS = 8000;
+const LOCATION_OFF = "Location is off for Atlas. Turn it on in your phone’s settings.";
+const LOCATION_NOT_FOUND = "Your phone couldn’t find where you are. Try again with a clearer view of the sky.";
 /** More visits than this to one spot are grouped by year. */
 const LONG_LIST = 12;
 
@@ -46,10 +50,14 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   const [bearing, setBearing] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
-  const [filters, setFilters] = useState<Filters>({ sports: new Set(SPORTS.map((sport) => sport.key)), year: null });
+  const [filters, setFilters] = useState<Filters>(() => savedFilters(atlas.years));
   const [spot, setSpot] = useState<Spot | null>(null);
   const [selected, setSelected] = useState<Track | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const located = useRef(false);
+  /** Where the map was before a chosen route moved it. */
+  const viewBefore = useRef<maplibregl.CameraOptions | null>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const placed = useRef<Map | null>(null);
   const locator = useRef<maplibregl.GeolocateControl | null>(null);
 
@@ -66,13 +74,25 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   useEffect(() => {
     const created = createMap(mapNode.current!);
     const geolocate = new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true },
+      positionOptions: { enableHighAccuracy: true, timeout: 15_000 },
       trackUserLocation: true,
       fitBoundsOptions: { maxZoom: 14 },
     });
-    geolocate.on("error", () => setLocationError("Location is off for Atlas. Turn it on in your phone’s settings."));
+    geolocate.on("geolocate", () => {
+      located.current = true;
+      setLocationError(null);
+    });
+    geolocate.on("error", (error: GeolocationPositionError) => {
+      if (error.code === error.PERMISSION_DENIED) setLocationError(LOCATION_OFF);
+      // Once found, losing the signal for a moment is normal and the dot stays put.
+      else if (!located.current) setLocationError(LOCATION_NOT_FOUND);
+    });
     created.addControl(geolocate, "top-left");
     locator.current = geolocate;
+    // Moving the map yourself means you no longer want to be taken back.
+    created.on("movestart", (event) => {
+      if (event.originalEvent) viewBefore.current = null;
+    });
     created.on("rotate", () => setBearing(created.getBearing()));
     created.once("style.load", () => setMap(created));
     return () => {
@@ -93,11 +113,11 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   useEffect(() => {
     // Newer activities can arrive while the map is open, and must not move it.
     if (!map || placed.current === map) return;
-    const bounds = openingBounds(atlas.tracks);
+    const bounds = openingBounds(tracks.length ? tracks : atlas.tracks);
     if (!bounds) return;
     placed.current = map;
     fit(map, bounds, false);
-  }, [map, atlas]);
+  }, [map, atlas, tracks]);
 
   useEffect(() => {
     if (map) showMode(map, mode);
@@ -118,7 +138,14 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
   useEffect(() => {
     setSpot(null);
     setSelected(null);
+    saveFilters(filters);
   }, [filters]);
+
+  useEffect(() => {
+    if (!locationError) return;
+    const timer = setTimeout(() => setLocationError(null), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [locationError]);
 
   useEffect(() => {
     if (!map) return;
@@ -126,6 +153,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
       const at: Position = [event.lngLat.lng, event.lngLat.lat];
       const metersPerPixel = (40_075_016 * Math.cos((at[1] * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
       const found = tracksNear(tracks, at, Math.max(MIN_TAP_METERS, TAP_PIXELS * metersPerPixel));
+      viewBefore.current = null;
       setSelected(null);
       setSpot(found.length ? { at, tracks: found } : null);
       setFiltersOpen(false);
@@ -167,10 +195,40 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
     if (map) setExaggeration(map, value);
   }
 
+  function showMyLocation() {
+    setLocationError(null);
+    located.current = false;
+    // The control refuses to start when the phone has already said no.
+    if (!locator.current?.trigger()) setLocationError(LOCATION_OFF);
+  }
+
   function chooseTrack(track: Track) {
     setSelected(track);
-    if (map) fit(map, track.bounds);
+    if (!map) return;
+    viewBefore.current ??= { center: map.getCenter(), zoom: map.getZoom() };
+    fit(map, track.bounds);
   }
+
+  function closeSpot() {
+    setSpot(null);
+    setSelected(null);
+    if (!map) return;
+    if (viewBefore.current) move(map, viewBefore.current, 900);
+    viewBefore.current = null;
+    map.getCanvas().focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (!filtersOpen && !spot) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!filtersOpen) return closeSpot();
+      setFiltersOpen(false);
+      filterButton.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
 
   function toggleFullScreen() {
     setFiltersOpen(false);
@@ -204,7 +262,7 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
           3D<span className="visually-hidden"> terrain</span>
         </button>}
         {!fullScreen && "geolocation" in navigator && window.isSecureContext && (
-          <button className="tool" aria-label="Show where I am" onClick={() => { setLocationError(null); locator.current?.trigger(); }}>
+          <button className="tool" aria-label="Show where I am" onClick={showMyLocation}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.8 10.6l7 2.6 2.6 7Z" /></svg>
           </button>
         )}
@@ -217,14 +275,21 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
         )}
       </div>
 
-      {locationError && <p className="toast" role="status" onClick={() => setLocationError(null)}>{locationError}</p>}
+      <div role="status">
+        {locationError && (
+          <div className="toast">
+            <p>{locationError}</p>
+            <button onClick={() => setLocationError(null)}>Close</button>
+          </div>
+        )}
+      </div>
 
       {/* In full screen the dock only comes back to describe a route you tap. */}
       <div className="dock" ref={dockNode} hidden={fullScreen && !spot}>
         {threeD && !filtersOpen && !spot && <Ridge heights={ridge} value={exaggeration} onChange={changeExaggeration} />}
 
         {spot && !filtersOpen ? (
-          <SpotCard spot={spot} selected={selected} onChoose={chooseTrack} onClose={() => { setSpot(null); setSelected(null); }} />
+          <SpotCard spot={spot} selected={selected} onChoose={chooseTrack} onClose={closeSpot} />
         ) : (
           <section className="panel">
             <div className="summary">
@@ -233,13 +298,29 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
               ) : (
                 <HeatLegend max={heat?.max ?? null} />
               )}
-              <button className={filtered ? "filter-button active" : "filter-button"} aria-expanded={filtersOpen} aria-controls="filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+              {filtersOpen && filtered && (
+                <button className="filter-button clear" onClick={() => setFilters({ sports: new Set(SPORTS.map((sport) => sport.key)), year: null })}>
+                  Clear
+                </button>
+              )}
+              <button ref={filterButton} className={filtered && !filtersOpen ? "filter-button active" : "filter-button"} aria-expanded={filtersOpen} aria-controls="filters" onClick={() => setFiltersOpen(!filtersOpen)}>
                 {filtersOpen ? "Done" : filtered ? "Filtered" : "Filter"}
               </button>
             </div>
 
             {filtersOpen && (
               <div className="filters" id="filters">
+                {tracks.length > 0 && (
+                  <fieldset>
+                    <legend>Go to</legend>
+                    <div className="chips">
+                      {areas.map((area) => (
+                        <AreaButton key={area.center.join()} area={area} onChoose={() => goTo(area.bounds)} />
+                      ))}
+                      {areas.length > 1 && <button onClick={() => goTo(boundsOf(tracks.map((track) => track.line)))}>Everywhere</button>}
+                    </div>
+                  </fieldset>
+                )}
                 <fieldset>
                   <legend>Year</legend>
                   <div className="chips">
@@ -278,17 +359,6 @@ export function AtlasView({ atlas, onSignOut }: { atlas: Atlas; onSignOut: () =>
                   })}
                 </fieldset>
                 <p className="note">Ground you cover in two sports counts once in the total.</p>
-                {tracks.length > 0 && (
-                  <fieldset>
-                    <legend>Go to</legend>
-                    <div className="chips">
-                      {areas.map((area) => (
-                        <AreaButton key={area.center.join()} area={area} onChoose={() => goTo(area.bounds)} />
-                      ))}
-                      {areas.length > 1 && <button onClick={() => goTo(boundsOf(tracks.map((track) => track.line)))}>Everywhere</button>}
-                    </div>
-                  </fieldset>
-                )}
                 <div className="filter-actions">
                   {!DEMO && <button onClick={onSignOut}>Sign out</button>}
                 </div>
@@ -343,6 +413,9 @@ function HeatLegend({ max }: { max: number | null }) {
 type SpotCardProps = { spot: Spot; selected: Track | null; onChoose: (track: Track) => void; onClose: () => void };
 
 function SpotCard({ spot, selected, onChoose, onClose }: SpotCardProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Takes keyboard and screen reader users to the card, which would otherwise open unannounced.
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [spot]);
   const years = [...new Set(spot.tracks.map((track) => track.startedAt.getFullYear()))];
   const list = (tracks: Track[]) => (
     <ul>
@@ -361,7 +434,7 @@ function SpotCard({ spot, selected, onChoose, onClose }: SpotCardProps) {
   return (
     <section className="panel spot">
       <div className="summary">
-        <h2>{spot.tracks.length === 1 ? "You’ve been here once" : `You’ve been here ${spot.tracks.length.toLocaleString("en-US")} times`}</h2>
+        <h2 ref={heading} tabIndex={-1}>{spot.tracks.length === 1 ? "You’ve been here once" : `You’ve been here ${spot.tracks.length.toLocaleString("en-US")} times`}</h2>
         <button className="filter-button" onClick={onClose}>Close</button>
       </div>
       <div className="visits">
