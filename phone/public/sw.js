@@ -1,15 +1,39 @@
 // Keeps the app and your last downloaded atlas on the phone, so both open
 // without a signal. Map backgrounds still need a connection.
-const SHELL = "atlas-shell-v1";
-const DATA = "atlas-data";
-const SLOW_MS = 1500;
+//
+// Each version is saved whole, in a cache of its own, before it is used. Until
+// then the phone keeps opening the version it already has, so an update that
+// arrives on a weak signal can't leave half an app.
 
-self.addEventListener("install", () => self.skipWaiting());
+// Both filled in by the build (see build/offline.ts).
+const VERSION = "dev";
+const FILES = [];
+
+const PREFIX = "atlas-shell-";
+const SHELL = PREFIX + VERSION;
+const DATA = "atlas-data";
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL)
+      // All or nothing: if one file fails, none are saved and the browser tries again later.
+      .then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: "no-cache" }))))
+      .then(() => self.skipWaiting()),
+  );
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((name) => name !== SHELL && name !== DATA).map((name) => caches.delete(name))))
+      .then((names) => {
+        // An atlas that is open right now still runs the version before this one, and may need its files.
+        const before = names.filter((name) => name.startsWith(PREFIX) && name !== SHELL).at(-1);
+        return Promise.all(
+          names.filter((name) => name !== SHELL && name !== DATA && name !== before).map((name) => caches.delete(name)),
+        );
+      })
       .then(() => self.clients.claim()),
   );
 });
@@ -27,23 +51,13 @@ async function networkFirst(request, cacheName) {
   }
 }
 
-// With one bar, a request can hang for a minute. Open what is saved instead, and
-// let the request finish in the background for next time.
-async function savedIfSlow(event) {
-  const network = networkFirst(event.request, SHELL);
-  event.waitUntil(network.catch(() => {}));
-  const saved = await (await caches.open(SHELL)).match(event.request);
-  if (!saved) return network;
-  return Promise.race([network, new Promise((resolve) => setTimeout(resolve, SLOW_MS, saved))]);
-}
-
-async function cacheFirst(request) {
+async function savedFirst(request) {
   const cache = await caches.open(SHELL);
-  const saved = await cache.match(request);
-  if (saved) return saved;
-  const response = await fetch(request);
-  if (response.ok) await cache.put(request, response.clone());
-  return response;
+  const saved =
+    (await cache.match(request.mode === "navigate" ? "./" : request)) ??
+    // Only files named after their contents may come from another version.
+    (new URL(request.url).pathname.startsWith("/assets/") ? await caches.match(request) : undefined);
+  return saved ?? fetch(request);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -52,6 +66,5 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname === "/api/atlas") event.respondWith(networkFirst(request, DATA));
   else if (url.pathname.startsWith("/api/")) return;
-  else if (url.pathname.startsWith("/assets/")) event.respondWith(cacheFirst(request));
-  else event.respondWith(savedIfSlow(event));
+  else event.respondWith(savedFirst(request));
 });

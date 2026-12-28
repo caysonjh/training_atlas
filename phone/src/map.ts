@@ -1,4 +1,5 @@
 import maplibregl, { type GeoJSONSource, type LayerSpecification, type LineLayerSpecification, type Map, type StyleSpecification } from "maplibre-gl";
+import { frameTilted, type Frame } from "./frame";
 import type { Bounds, Position } from "./geo";
 import type { HeatFeatures } from "./heat";
 import { SPORTS } from "./sports";
@@ -367,10 +368,45 @@ export function reserveDock(map: Map, dockHeight: number, animate: boolean) {
 export function fit(map: Map, bounds: Bounds, animate = true) {
   // Added to the space already reserved for the dock. The right side clears the round buttons.
   const padding = { top: 60, left: 24, right: 76, bottom: 24 };
+  const pitch = unfinished.get(map)?.pitch ?? map.getPitch();
+  if (pitch > 1) return move(map, tiltedCamera(map, bounds, padding, pitch), animate ? 1100 : 0);
   const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14, bearing: map.getBearing() });
-  // Tilted, the far half of the view shrinks, so step back a little to keep all of it in frame.
-  const zoom = (camera?.zoom ?? 0) - (map.getTerrain() ? 0.4 : 0);
-  if (camera) move(map, { center: camera.center, zoom }, animate ? 1100 : 0);
+  if (camera) move(map, { center: camera.center, zoom: camera.zoom }, animate ? 1100 : 0);
+}
+
+/** MapLibre frames bounds as if seen from straight above, which leaves them small on a tilted map. */
+function tiltedCamera(map: Map, bounds: Bounds, padding: Frame, pitch: number) {
+  const a = maplibregl.MercatorCoordinate.fromLngLat([bounds[0], bounds[1]]);
+  const b = maplibregl.MercatorCoordinate.fromLngLat([bounds[2], bounds[3]]);
+  const bearing = (map.getBearing() * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(bearing), Math.sin(bearing)];
+  const [width, height] = [Math.abs(b.x - a.x), Math.abs(b.y - a.y)];
+  const { clientWidth, clientHeight } = map.getContainer();
+  const dock = (unfinished.get(map)?.padding as { bottom?: number } | undefined)?.bottom ?? map.getPadding().bottom ?? 0;
+  const free = clientHeight - dock;
+  const frame = {
+    left: clientWidth / 2 - padding.left,
+    right: clientWidth / 2 - padding.right,
+    top: free / 2 - padding.top,
+    bottom: free / 2 - padding.bottom,
+  };
+  const framed = frameTilted(
+    Math.max(width * Math.abs(cos) + height * Math.abs(sin), 1e-9),
+    Math.max(width * Math.abs(sin) + height * Math.abs(cos), 1e-9),
+    frame,
+    pitch,
+    clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360),
+  );
+  const zoom = Math.min(Math.log2(framed.scale / 512), 14);
+  // Keeps the offset the same on screen when a short route is held back from filling it.
+  const held = framed.scale / (512 * 2 ** zoom);
+  const [x, y] = [framed.x * held, framed.y * held];
+  // Turn the offset from the screen's directions to the map's, where y points south.
+  const center = new maplibregl.MercatorCoordinate(
+    (a.x + b.x) / 2 + x * cos + y * sin,
+    (a.y + b.y) / 2 + x * sin - y * cos,
+  ).toLngLat();
+  return { center, zoom };
 }
 
 const motion = (duration: number) => (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration);

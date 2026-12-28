@@ -19,7 +19,9 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       setError(
         response.status === 401
           ? "That passcode doesn’t match. It is the one printed when you published from your computer."
-          : "No passcode has been set up yet. Run scripts/publish_phone.sh on your computer.",
+          : response.status === 503
+            ? "No passcode has been set up yet. Run scripts/publish_phone.sh on your computer."
+            : "Signing in isn’t working right now. Try again in a few minutes.",
       );
     } catch {
       setError("No connection. Signing in needs one; after that your atlas opens offline.");
